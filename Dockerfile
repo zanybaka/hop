@@ -1,3 +1,4 @@
+# Версию образа отдаёт web/version.json, её sha подставляется при сборке (GIT_SHA).
 FROM caddy:2-alpine AS caddy
 FROM node:24-alpine
 COPY --from=caddy /usr/bin/caddy /usr/bin/caddy
