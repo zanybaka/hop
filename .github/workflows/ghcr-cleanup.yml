@@ -34,9 +34,9 @@ jobs:
           DRY_RUN: ${{ (github.event_name == 'workflow_dispatch' && inputs.dry_run) && '1' || '' }}
           # Пакеты, которые заливает этот репозиторий (имена в ghcr.io/<владелец>/).
           PACKAGES: "hop"
-          # Теги, которые остаются при любом возрасте. Пока выкатки не записываются в GitHub
-          # deployments, здесь тег ревизии, работающей в проде (/version.json), от 2026-11-25.
-          PROTECT_TAGS: "sha-57ba81795a34"
+          # Теги, которые остаются при любом возрасте. Выкатки записываются в GitHub deployments,
+          # боевые образы берутся оттуда, поэтому закреплённых тегов нет.
+          PROTECT_TAGS: ""
         run: |
           set -euo pipefail
           D="$RUNNER_TEMP/ghcr-cleanup"; rm -rf "$D"; mkdir -p "$D/scripts"; cd "$D"
