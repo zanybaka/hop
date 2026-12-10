@@ -16,6 +16,8 @@ Routing by visibility:
            the same issue in the infra repository: for a repository outside
            the pipeline, where nobody triages ai-inbox, so the finding reaches
            the owner through the infra repository instead.
+A secret is one issue per rule and file, with every fingerprint listed in its
+text; an open issue of the older per-line key counts as that issue.
 A new secret also writes one line for the owner to --telegram-out, because only
 a human rotates a key. With --notify all every new finding writes that line: a
 repository where nobody triages ai-inbox still reaches the owner.
@@ -31,6 +33,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import sys
 import urllib.error
 import urllib.parse
@@ -38,6 +41,13 @@ import urllib.request
 from pathlib import Path
 
 MARKER = "<!-- security-key: {key} -->"
+# The key a secret had before it became rule and file: the whole gitleaks
+# fingerprint (commit:file:rule:line), with an optional "owner/repo:" in front.
+OLD_SECRET_KEY = re.compile(
+    r"^(?P<head>(?:[^:/\s]+/[^:/\s]+:)?)secret:[0-9a-f]{7,40}:"
+    r"(?P<file>.+):(?P<rule>[^:]+):\d+$",
+    re.S,
+)
 SCAN_LABEL = "security-scan"
 PRIVATE_LABELS = ("ai-inbox", SCAN_LABEL)
 INFRA_LABELS = ("ai-improvement", SCAN_LABEL)
@@ -122,22 +132,37 @@ def next_page(link: str) -> str:
 
 
 def load_findings(gitleaks: Path | None, semgrep: Path | None) -> list[dict]:
-    """Findings as dicts: key, kind, rule, path, line. The key is the dedup identity."""
+    """Findings as dicts: key, kind, rule, path, line. The key is the dedup identity.
+
+    A secret is keyed like SAST: rule and file. The gitleaks fingerprint holds the
+    commit and the line, so a key made of it filed one issue per line of one
+    fixture. The fingerprints go to the issue text.
+    """
     findings: list[dict] = []
     if gitleaks and gitleaks.is_file() and gitleaks.read_text(encoding="utf-8").strip():
+        secrets: dict[str, dict] = {}
         for item in json.loads(gitleaks.read_text(encoding="utf-8")) or []:
             fingerprint = item.get("Fingerprint") or ":".join(
                 str(item.get(k, "")) for k in ("Commit", "File", "RuleID", "StartLine")
             )
-            findings.append(
+            rule, path = item.get("RuleID", "unknown"), item.get("File", "")
+            line = item.get("StartLine", 0)
+            found = secrets.setdefault(
+                f"secret:{rule}:{path}",
                 {
-                    "key": f"secret:{fingerprint}",
+                    "key": f"secret:{rule}:{path}",
                     "kind": "secret",
-                    "rule": item.get("RuleID", "unknown"),
-                    "path": item.get("File", ""),
-                    "line": item.get("StartLine", 0),
-                }
+                    "rule": rule,
+                    "path": path,
+                    "line": line,
+                    "fingerprints": [],
+                },
             )
+            found["fingerprints"].append(fingerprint)
+            found["line"] = min(found["line"], line)
+        for found in secrets.values():
+            found["fingerprints"] = sorted(set(found["fingerprints"]))
+            findings.append(found)
     if semgrep and semgrep.is_file() and semgrep.read_text(encoding="utf-8").strip():
         for item in json.loads(semgrep.read_text(encoding="utf-8")).get("results", []):
             rule, path = item.get("check_id", "unknown"), item.get("path", "")
@@ -161,6 +186,19 @@ def load_findings(gitleaks: Path | None, semgrep: Path | None) -> list[dict]:
     return unique
 
 
+def normalize_key(key: str) -> str:
+    """An old secret key, with the fingerprint in it, as the key of its rule and file.
+
+    Issues opened before the key lost the commit and the line still carry the old
+    form; read as the new one they count as the issue of their rule and file, so
+    the next scan does not open a duplicate beside each of them.
+    """
+    old = OLD_SECRET_KEY.match(key)
+    if not old:
+        return key
+    return f"{old['head']}secret:{old['rule']}:{old['file']}"
+
+
 def open_keys(api: GitHub, repo: str) -> set[str]:
     """Dedup keys of a repository's open scan issues, read from body markers."""
     prefix, suffix = MARKER.split("{key}")
@@ -171,21 +209,34 @@ def open_keys(api: GitHub, repo: str) -> set[str]:
             end = body.find(suffix, start + len(prefix))
             if end == -1:
                 break
-            keys.add(body[start + len(prefix) : end])
+            keys.add(normalize_key(body[start + len(prefix) : end]))
             start = body.find(prefix, end)
     return keys
 
 
 def issue_text(finding: dict, source_repo: str) -> tuple[str, str]:
-    where = (
-        f"{finding['path']}:{finding['line']}" if finding["line"] else finding["path"]
-    )
     kind = "секрет" if finding["kind"] == "secret" else "SAST"
     title = f"security: {kind} {finding['rule']} в {finding['path']} ({source_repo})"
+    if finding["kind"] == "secret":
+        # No line in the first sentence: the fingerprints below carry them all.
+        where = finding["path"]
+        listing = (
+            "Отпечатки для .gitleaksignore (коммит:файл:правило:строка):\n"
+            + "".join(f"- {fp}\n" for fp in finding["fingerprints"])
+            + "\n"
+        )
+    else:
+        where = (
+            f"{finding['path']}:{finding['line']}"
+            if finding["line"]
+            else finding["path"]
+        )
+        listing = ""
     body = (
         f"Еженедельный скан main репозитория {source_repo} нашёл {kind}: "
         f"правило {finding['rule']}, "
         f"{where}.\n\n"
+        + listing
         + (
             "Значение в журнал и в этот текст не попадает. Ключ ротирует "
             "человек, и только после "
