@@ -28,6 +28,7 @@ export class StorageError extends Error {
 
 export async function openStorage(directory, {
   capacity = 3_000_000_000, now = Date.now, lease = 30_000, diskHeadroom = 1_048_576, sweepInterval = 30_000,
+  bufferedUploads = false,
 } = {}) {
   if (!integer(capacity, 1, Number.MAX_SAFE_INTEGER) || !integer(lease, 1, 2_147_483_647) ||
       !integer(diskHeadroom, 0, Number.MAX_SAFE_INTEGER) || !integer(sweepInterval, 1, 2_147_483_647) ||
@@ -232,9 +233,12 @@ export async function openStorage(directory, {
     if (round(bytes) > capacity - allocated - reserved ||
         round(bytes) > disk.bavail * disk.bsize - outstanding - diskHeadroom) throw new StorageError('full');
     const token = randomUUID();
-    const deadline = Math.min(timestamp + lease, expiresAt(state));
+    // Прокси может передать PUT целиком. До первого байта даём время на загрузку
+    // со скоростью 1 Мбит/с (125 байт/мс). Дальше write следит за паузами.
+    const wait = bufferedUploads ? Math.max(lease, Math.ceil(bytes / 125)) : lease;
+    const deadline = Math.min(timestamp + wait, expiresAt(state));
     reservations.set(token, { id, locator, accessChange, version, bytes, ownerHash, state, deadline, previous: row?.blob });
-    return { token, bytes };
+    return { token, bytes, deadline };
   }
 
   async function write(token, entry, readable) {

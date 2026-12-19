@@ -306,3 +306,48 @@ test('limit responses do not echo credentials or links', async () => {
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test('a buffered upload can arrive after 94 seconds without losing its reservation or extending the link', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'hop-buffered-'));
+  let now = 0;
+  const app = await startServer(directory, {
+    trustLoopbackProxy: true, now: () => now, admissionLimits: { reserveCountPerSource: 1 },
+  });
+  t.after(async () => {
+    await app.close();
+    await rm(directory, { recursive: true, force: true });
+  });
+  const access = newTransfer();
+  const headers = { 'x-hop-client-ip': '192.0.2.20', authorization: 'Bearer ' + newTransfer().secret };
+  const reserve = (version, bytes, lifetime) => fetch(app.origin + '/api/v1/reservations', {
+    method: 'POST', headers, body: JSON.stringify({ id: access.id, version, bytes, lifetime, hasFiles: version > 0 }),
+  });
+  const upload = (token, body) => fetch(app.origin + '/api/v1/uploads/' + token, { method: 'PUT', body });
+  const first = await reserve(0, 64, 120_000);
+  assert.equal((await upload((await first.json()).token, Buffer.alloc(64))).status, 201);
+  const bytes = 25_000_000;
+  const pending = await reserve(1, bytes);
+  assert.equal(pending.status, 201);
+  const ticket = await pending.json();
+  assert.deepEqual(Object.keys(ticket).sort(), ['bytes', 'token']);
+  now = 94_000;
+  assert.equal((await reserve(1, bytes)).status, 429);
+  const saved = await upload(ticket.token, Buffer.alloc(bytes));
+  assert.equal(saved.status, 201);
+  assert.deepEqual(await saved.json(), { version: 2, expiresAt: 120_000 });
+
+  const last = await reserve(2, bytes);
+  assert.equal(last.status, 201);
+  const blocked = await reserve(2, bytes);
+  assert.equal(blocked.status, 429);
+  assert.equal(blocked.headers.get('retry-after'), '26');
+  now = 120_000;
+  assert.equal((await upload((await last.json()).token, Buffer.alloc(64))).status, 404);
+  const abandoned = await reserve(0, bytes);
+  assert.equal(abandoned.status, 201);
+  now += 199_999;
+  assert.equal((await reserve(0, 64)).status, 429);
+  now += 1;
+  assert.equal((await reserve(0, 64)).status, 201);
+  assert.equal((await upload((await abandoned.json()).token, Buffer.alloc(64))).status, 404);
+});

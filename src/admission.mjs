@@ -170,10 +170,11 @@ export function createAdmission({
 
   return {
     claimReserve,
-    commitReserve(id, token) {
+    commitReserve(id, token, deadline) {
       const hold = holds.get(id);
       if (!hold) return;
       hold.token = token;
+      if (Number.isSafeInteger(deadline)) hold.deadline = deadline;
       byToken.set(token, id);
     },
     cancelReserve(id) { releaseReserveHold(id); },

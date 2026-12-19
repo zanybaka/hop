@@ -46,7 +46,7 @@ export async function startServer(directory, {
     const url = new URL(publicOrigin);
     if (url.origin !== publicOrigin || !['http:', 'https:'].includes(url.protocol)) throw new Error('Invalid public origin');
   }
-  const storage = await openStorage(directory, storageOptions);
+  const storage = await openStorage(directory, { bufferedUploads: trustLoopbackProxy, ...storageOptions });
   let codes;
   try { codes = openCodeStore(directory, storage.codeRecord, { ...codeLimits, now: storageOptions.now }); }
   catch (error) { await storage.close(); throw error; }
@@ -161,16 +161,16 @@ export async function startServer(directory, {
           admission.cancelReserve(hold);
           throw error;
         }
-        admission.commitReserve(hold, created.token);
-        return json(201, created);
+        admission.commitReserve(hold, created.token, created.deadline);
+        return json(201, { token: created.token, bytes: created.bytes });
       }
       const upload = /^\/api\/v1\/uploads\/([a-f0-9-]{36})$/.exec(path);
       if (upload && method === 'PUT') {
         const declared = req.headers['content-length'];
         if (declared === undefined) return json(411, { error: 'length-required' });
-        const result = await storage.upload(upload[1], req, Number(declared));
-        admission.releaseReserve(upload[1]);
-        return json(201, result);
+        const writing = storage.upload(upload[1], req, Number(declared));
+        try { return json(201, await writing); }
+        finally { admission.releaseReserve(upload[1]); }
       }
       if (upload && method === 'DELETE') {
         admission.releaseReserve(upload[1]);
