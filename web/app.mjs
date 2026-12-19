@@ -102,6 +102,12 @@ function buttonIcon(name) {
 }
 
 function explain(error) {
+  if (error?.status === 404 && error.operation === 'upload') {
+    return 'Загрузка прервалась. Попробуй отправить ещё раз.';
+  }
+  if (error?.name === 'NotReadableError' || error?.name === 'NotFoundError') {
+    return 'Не удалось прочитать файл. Убери его и добавь копию с устройства.';
+  }
   switch (error?.status) {
     case 404: return 'Передача не найдена или срок истёк. Проверь ссылку.';
     case 410: return 'Срок передачи истёк.';
@@ -168,16 +174,19 @@ function showFiles(editable) {
   list.replaceChildren();
   for (const [index, file] of selected.entries()) {
     const item = document.createElement('li');
-    if (editable) {
+    if (editable && file.local && !session.direct) {
       const name = document.createElement('span');
-      if (session?.direct) {
-        const download = document.createElement('a');
-        download.href = URL.createObjectURL(file.blob);
-        downloads.push(download.href);
-        download.download = file.name;
-        download.textContent = file.name;
-        name.append(download);
-      } else name.textContent = file.name;
+      name.textContent = file.name;
+      item.append(name);
+    } else {
+      const link = document.createElement('a');
+      link.href = URL.createObjectURL(file.blob);
+      downloads.push(link.href);
+      link.download = file.name;
+      link.textContent = file.name;
+      item.append(link);
+    }
+    if (editable) {
       const remove = document.createElement('button');
       remove.type = 'button';
       remove.className = 'button';
@@ -190,14 +199,7 @@ function showFiles(editable) {
         showFiles(true);
         (list.children[index]?.querySelector('button') ?? list.lastElementChild?.querySelector('button') ?? controls.attachments).focus();
       });
-      item.append(name, remove);
-    } else {
-      const link = document.createElement('a');
-      link.href = URL.createObjectURL(file.blob);
-      downloads.push(link.href);
-      link.download = file.name;
-      link.textContent = file.name;
-      item.append(link);
+      item.append(remove);
     }
     list.append(item);
   }
@@ -477,7 +479,7 @@ controls['open-url'].addEventListener('input', () => {
 });
 
 controls.attachments.addEventListener('change', event => {
-  const added = Array.from(event.target.files, blob => ({ name: blob.name, blob }));
+  const added = Array.from(event.target.files, blob => ({ name: blob.name, blob, local: true }));
   event.target.value = '';
   if (!added.length) return;
   const next = [...files, ...added];

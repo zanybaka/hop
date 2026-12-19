@@ -226,3 +226,31 @@ test('shared link and code claim distinct devices while mode and revocation stil
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test('the client distinguishes an expired upload from a missing link and keeps the selected file', async t => {
+  const { createPublication, publishPublication, readPublication } = await import('../src/publication.mjs');
+  const directory = await mkdtemp(join(tmpdir(), 'hop-upload-expiry-'));
+  let now = 0;
+  const app = await startServer(directory, { now: () => now });
+  const originalFetch = globalThis.fetch;
+  t.after(async () => {
+    globalThis.fetch = originalFetch;
+    await app.close();
+    await rm(directory, { recursive: true, force: true });
+  });
+  let delayed = false;
+  globalThis.fetch = (path, options) => {
+    if (delayed && options?.method === 'PUT') now += 31_000;
+    return originalFetch(new URL(path, app.origin), options);
+  };
+  const created = await createPublication({ text: 'first' });
+  const draft = { files: [{ name: 'test.txt', blob: new Blob(['sample']) }] };
+  delayed = true;
+  await assert.rejects(publishPublication(created, draft), { status: 404, operation: 'upload' });
+  await assert.rejects(readPublication(newTransfer()), { status: 404, operation: undefined });
+  assert.equal((await readPublication(created.access)).content.text, 'first');
+  delayed = false;
+  await publishPublication(created, draft);
+  const saved = await readPublication(created.access);
+  assert.equal(await saved.content.files[0].blob.text(), 'sample');
+});

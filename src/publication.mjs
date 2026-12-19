@@ -4,16 +4,17 @@ const api = import.meta.url.startsWith('file:') ? '/api/v1' : new URL('../api/v1
 const DAY = 86_400_000;
 
 export class PublicationError extends Error {
-  constructor(status) {
+  constructor(status, operation) {
     super(`Publication request failed (${status})`);
     this.status = status;
+    this.operation = operation;
   }
 }
 
-async function checked(response) {
+async function checked(response, operation) {
   if (!response.ok) {
     await response.body?.cancel();
-    throw new PublicationError(response.status);
+    throw new PublicationError(response.status, operation);
   }
   return response;
 }
@@ -32,7 +33,7 @@ async function send({ access, stableId = access.id, owner, version }, content, o
   }));
   const { token } = await reserve.json();
   try {
-    const result = await checked(await fetch(api + '/uploads/' + token, { method: 'PUT', body: envelope }));
+    const result = await checked(await fetch(api + '/uploads/' + token, { method: 'PUT', body: envelope }), 'upload');
     return await result.json();
   } catch (error) {
     await fetch(api + '/uploads/' + token, { method: 'DELETE' }).catch(() => {});
