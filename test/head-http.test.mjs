@@ -21,7 +21,8 @@ const headersOf = response => Object.fromEntries([...response.headers].filter(([
 
 test('HEAD answers like GET for the page, a static file and a GET API method, without a body', async () => {
   await withServer({}, async app => {
-    for (const path of ['/', '/app.mjs', '/api/v1/short-code/keys']) {
+    for (const path of ['/', '/app.mjs', '/alerts.mjs', '/updates.mjs', '/notify-sw.js',
+      '/manifest.webmanifest', '/api/v1/short-code/keys']) {
       const get = await fetch(app.origin + path);
       const head = await fetch(app.origin + path, { method: 'HEAD' });
       const body = await get.arrayBuffer();

@@ -1,0 +1,7 @@
+{
+  "name": "Hop",
+  "short_name": "Hop",
+  "start_url": "./",
+  "display": "standalone",
+  "lang": "ru"
+}

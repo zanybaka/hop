@@ -109,6 +109,8 @@ export async function openStorage(directory, {
   const reservations = new Map();
   const readers = new Map();
   const receipts = new Map();
+  // Only the latest explicitly sent version participates. Never persist delivery metadata.
+  const deliveries = new Map();
   const transfers = new Set();
   let closing;
 
@@ -158,6 +160,7 @@ export async function openStorage(directory, {
           clearKeys.run(row.id);
           clearRecoveries.run(row.id);
           remove.run(row.id);
+          deliveries.delete(row.id);
         });
       }
       else keep.add(row.blob);
@@ -202,7 +205,7 @@ export async function openStorage(directory, {
     return { allocated, reserved, outstanding: reserved - reservedOnDisk };
   }
 
-  function reserve({ id, locator = id, rotation, version, bytes, ownerHash, hasFiles = false,
+  function reserve({ id, locator = id, rotation, version, bytes, ownerHash, hasFiles = false, track = false,
     protected: guarded = false, lifetime = DAY } = {}) {
     if (!hexId(id) || !hexId(locator) || !hexId(ownerHash) || !integer(version, 0, Number.MAX_SAFE_INTEGER - 1) ||
         typeof hasFiles !== 'boolean' || typeof guarded !== 'boolean' || !integer(lifetime, 1, DAY)) {
@@ -237,7 +240,7 @@ export async function openStorage(directory, {
     // со скоростью 1 Мбит/с (125 байт/мс). Дальше write следит за паузами.
     const wait = bufferedUploads ? Math.max(lease, Math.ceil(bytes / 125)) : lease;
     const deadline = Math.min(timestamp + wait, expiresAt(state));
-    reservations.set(token, { id, locator, accessChange, version, bytes, ownerHash, state, deadline, previous: row?.blob });
+    reservations.set(token, { id, locator, accessChange, version, bytes, ownerHash, state, deadline, track, previous: row?.blob });
     return { token, bytes, deadline };
   }
 
@@ -287,6 +290,9 @@ export async function openStorage(directory, {
           publishRecord();
         });
       } else publishRecord();
+      if (entry.track && !entry.accessChange) {
+        deliveries.set(entry.id, { sender: entry.ownerHash, stage: 'sent', ticket: randomUUID() });
+      } else deliveries.delete(entry.id);
       const content = contentVersion(entry.id, version);
       return { version, expiresAt: expiresAt(state), ...(content !== version && { contentVersion: content }),
         ...(entry.accessChange && { locator: entry.accessChange.locator }) };
@@ -322,6 +328,14 @@ export async function openStorage(directory, {
     task.then(done, done);
   }
 
+  function uploading(row) {
+    for (const entry of reservations.values()) {
+      if (entry.previous === row.blob && entry.track && !entry.accessChange && entry.state.hasFiles &&
+          entry.deadline > now() && !entry.controller?.signal.aborted) return true;
+    }
+    return false;
+  }
+
   // head: только метаданные для HEAD. Поток, квитанция и учёт читателя не создаются.
   function openRead(locator, { head = false } = {}) {
     if (!hexId(locator)) throw new StorageError('invalid');
@@ -337,10 +351,12 @@ export async function openStorage(directory, {
       closeSync(fd);
       throw error;
     }
+    const metadata = { size: row.size, version: row.version, contentVersion: contentVersion(row.id, row.version),
+      expiresAt: expiresAt(row), ...(uploading(row) && { uploading: true }),
+      ...(deliveries.has(row.id) && { tracked: true }) };
     if (head) {
       closeSync(fd);
-      return { size: row.size, version: row.version, contentVersion: contentVersion(row.id, row.version),
-        expiresAt: expiresAt(row), receipt: null };
+      return { ...metadata, receipt: null };
     }
     const stream = createReadStream(path, { fd });
     const held = readers.get(row.blob) ?? new Set();
@@ -365,11 +381,10 @@ export async function openStorage(directory, {
       finish();
     });
     transfer(finished);
-    return { stream, size: row.size, version: row.version, contentVersion: contentVersion(row.id, row.version),
-      expiresAt: expiresAt(row), receipt: token };
+    return { ...metadata, stream, receipt: token };
   }
 
-  async function confirm(token) {
+  async function confirm(token, { activity = true, notify = false, fingerprint } = {}) {
     sweep();
     const receipt = receipts.get(token);
     if (!receipt) throw new StorageError('missing');
@@ -383,10 +398,27 @@ export async function openStorage(directory, {
     receipts.delete(token);
     const row = find.get(receipt.id);
     if (!row || row.version !== receipt.version || row.blob !== receipt.blob) throw new StorageError('missing');
-    const state = confirmActivity(row, timestamp);
+    const state = activity ? confirmActivity(row, timestamp) : row;
     if (!state) throw new StorageError('expired');
-    touch.run(state.lastActivityAt, row.id);
-    return { expiresAt: expiresAt(state) };
+    if (activity) touch.run(state.lastActivityAt, row.id);
+    const delivery = deliveries.get(row.id);
+    const result = { expiresAt: expiresAt(state) };
+    if (notify && delivery && delivery.sender !== fingerprint) {
+      if (delivery.stage === 'sent') delivery.stage = 'received';
+      if (row.hasFiles) result.download = delivery.ticket;
+    }
+    return result;
+  }
+
+  function download(locator, ticket) {
+    sweep();
+    const row = recordAt(locator);
+    const delivery = row && deliveries.get(row.id);
+    if (!delivery || !row.hasFiles || delivery.ticket !== ticket || delivery.stage === 'sent') {
+      throw new StorageError('missing');
+    }
+    delivery.stage = 'download';
+    return {};
   }
 
   function cancel(token) {
@@ -502,6 +534,8 @@ export async function openStorage(directory, {
     const ownerKey = owner && getKey.get(id, 'owner')?.publicKey;
     return {
       mode: enabled ? 'exchange' : 'read', version: row.version, expiresAt: expiresAt(row),
+      ...(uploading(row) && { uploading: true }),
+      ...(deliveries.get(id)?.sender === fingerprint && { delivery: deliveries.get(id).stage }),
       canWrite: owner || enabled, locator: locatorFor(id),
       ...(recovery && { recovery }), ...(ownerKey && { ownerKey: JSON.parse(ownerKey) }),
       ...(owner && { shareGeneration: rights.shareState(id).generation, members: rights.list(id).map(({ id: memberId, seenAt }) => ({
@@ -555,7 +589,7 @@ export async function openStorage(directory, {
   const timer = setInterval(backgroundCleanup, sweepInterval);
   timer.unref();
   return {
-    reserve, upload, openRead, confirm, cancel, exchange, claimWriter, claimShared,
+    reserve, upload, openRead, confirm, download, cancel, exchange, claimWriter, claimShared,
     codeRecord(locator, ownerHash) {
       if (!hexId(locator) || (ownerHash !== undefined && !hexId(ownerHash))) throw new StorageError('invalid');
       const row = recordAt(locator);

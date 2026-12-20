@@ -6,7 +6,8 @@ const CHANNEL = 'hop-envelope-v1';
 const ICE_SERVERS = [
   { urls: ['stun:stun.cloudflare.com:3478', 'stun:stun.l.google.com:19302'] },
 ];
-const MAX_BYTES = 8 + 6_311_936 + 100_000_000 + 32 + DIRECT_HEADER_BYTES;
+const MAX_WITHOUT_FILES = 8 + 6_311_936 + 32 + DIRECT_HEADER_BYTES;
+const MAX_BYTES = MAX_WITHOUT_FILES + 100_000_000;
 const FRAME_BYTES = 16 * 1024;
 const CHUNK_BYTES = FRAME_BYTES - 1;
 const HEADER = 1;
@@ -71,7 +72,7 @@ function pause(signal) {
 }
 
 export async function connectLocal({
-  role, sendSignal, readSignal, writeRelay, readRelay, leaveRelay, onMessage, onClose = () => {}, signal, timeoutMs = 30_000,
+  role, sendSignal, readSignal, writeRelay, readRelay, leaveRelay, onMessage, onReceiving, onClose = () => {}, signal, timeoutMs = 30_000,
 }) {
   if (role !== 'owner' && role !== 'recipient') throw new TypeError('Unknown pairing role');
   const relayReady = typeof writeRelay === 'function' && typeof readRelay === 'function';
@@ -128,6 +129,7 @@ export async function connectLocal({
     if (frame[0] === HEADER && !incoming && !delivering && frame.byteLength === 5) {
       const size = new DataView(buffer).getUint32(1);
       if (size === 0 || size > MAX_BYTES) return close(new Error('Invalid transfer length'));
+      onReceiving?.(true, size > MAX_WITHOUT_FILES);
       incoming = {
         size, received: 0, chunks: [],
         timer: setTimeout(() => close(new Error('Local receive timed out')), TRANSFER_TIMEOUT),
@@ -149,6 +151,7 @@ export async function connectLocal({
       if (!lifecycle.signal.aborted) return onMessage(blob);
     }).then(accepted => {
       delivering = false;
+      onReceiving?.(false);
       if (!lifecycle.signal.aborted) channel.send(Uint8Array.of(accepted === false ? REJECTED : RECEIPT));
     }).catch(close);
   }
@@ -309,7 +312,7 @@ export async function connectLocal({
   }
 
   return {
-    async send(blob) {
+    async send(blob, onSent) {
       if (!(blob instanceof Blob) || blob.size === 0 || blob.size > MAX_BYTES) throw new Error('Invalid transfer payload');
       if (sending) throw new Error('Another transfer is in progress');
       lifecycle.signal.throwIfAborted();
@@ -332,6 +335,10 @@ export async function connectLocal({
           frame.set(new Uint8Array(chunk), 1);
           channel.send(frame);
         }
+        if (relaySends.length) {
+          await waitFor(channel, 'bufferedamountlow', () => !relaySends.length, lifecycle.signal);
+        }
+        if (awaitingReceipt) onSent?.();
         await waitFor(channel, 'hopreceipt', () => !awaitingReceipt, lifecycle.signal);
       } catch (error) {
         close(error);

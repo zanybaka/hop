@@ -35,10 +35,17 @@ export async function writeRelay(capability, bytes, signal) {
   return true;
 }
 
-export async function readRelay(capability, signal) {
+export function reportDownload(capability, clock, signal) {
+  return call('download', { capability, method: 'POST', payload: { clock }, signal });
+}
+
+export async function readRelay(capability, signal, onDownload) {
   const response = await fetch(route + 'relay', {
     signal, headers: { authorization: 'Bearer ' + capability },
   });
+  if (response.ok && response.headers.has('x-hop-downloaded')) {
+    onDownload?.(Number(response.headers.get('x-hop-downloaded')));
+  }
   if (response.status === 204) return null;
   if (response.status === 410) return 'closed';
   if (!response.ok) throw Error(`Pairing request failed (${response.status})`);

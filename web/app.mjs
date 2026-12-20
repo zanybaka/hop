@@ -1,6 +1,6 @@
 import { newTransfer, parseTransferLink, transferLink } from './src/envelope.mjs';
 import { compareRevision, openRevision, sealRevision } from './src/direct-revision.mjs';
-import { createPublication, publishPublication, readPublication, saveCheckpoint,
+import { createPublication, publishPublication, readPublication, inspectPublication, saveCheckpoint,
   claimWriter, claimShared, prepareShare, sharedLink, exchangeSettings, readWriterLink, prepareContinuation, saveContinuation,
   enrollRotationKey, rotatePublication } from './src/publication.mjs';
 import { createRotationKeyPair, openRotationAccess, sealRotationAccess } from './src/rotation-client.mjs';
@@ -10,6 +10,7 @@ import { registerShortCode, resolveOpenCode, ShortCodeError } from './src/short-
 import { createEditorState, editDraft, prepareSend, receiveVersion } from './src/editor-state.mjs';
 import { PeerWriteDenied } from './src/local-channel.mjs';
 import { qrImage } from './qr.mjs';
+import { attachment, bindDownloads, changes, setupUpdates } from './updates.mjs';
 import { setupPairing } from './pair.mjs';
 
 const controls = Object.fromEntries(Array.from(document.querySelectorAll('[id]'), node => [node.id, node]));
@@ -41,6 +42,8 @@ let refreshBusy = false;
 let conflictVersion;
 let revocation;
 const compose = () => ({ text: editor.value, files: Array.from(files) });
+
+const updates = setupUpdates(controls, { selectView, copy, report, remember, recall });
 
 function remember(key, value) {
   try { localStorage.setItem(key, value); } catch { /* Storage may be disabled. */ }
@@ -174,18 +177,7 @@ function showFiles(editable) {
   list.replaceChildren();
   for (const [index, file] of selected.entries()) {
     const item = document.createElement('li');
-    if (editable && file.local && !session.direct) {
-      const name = document.createElement('span');
-      name.textContent = file.name;
-      item.append(name);
-    } else {
-      const link = document.createElement('a');
-      link.href = URL.createObjectURL(file.blob);
-      downloads.push(link.href);
-      link.download = file.name;
-      link.textContent = file.name;
-      item.append(link);
-    }
+    item.append(attachment(file, editable && file.local && !session.direct ? null : downloads));
     if (editable) {
       const remove = document.createElement('button');
       remove.type = 'button';
@@ -210,6 +202,7 @@ function showWorkspace(current, content) {
   saveDraft();
   const sameTransfer = session?.access.id === current.access.id;
   if (!sameTransfer) {
+    updates.reset();
     reportAt('create-status');
     reportAt('open-status');
     reportAt('status');
@@ -217,6 +210,9 @@ function showWorkspace(current, content) {
     reportAt('mode-status');
   }
   session = current;
+  current.content = content;
+  bindDownloads(content, current.download);
+  controls['alerts-open'].hidden = false;
   if (current.owner && !current.direct) current.mode ??= 'read';
   controls.home.hidden = true;
   controls.workspace.hidden = false;
@@ -270,6 +266,8 @@ function showHome({ preserveHash = false } = {}) {
   if (!sharePanel.hidden) closeShare(false);
   if (exchangeDialog.open) exchangeDialog.close();
   clearDownloads();
+  updates.reset();
+  controls['alerts-open'].hidden = true;
   session = undefined;
   files = [];
   readFiles = [];
@@ -293,6 +291,7 @@ controls['new-connection'].addEventListener('click', showHome);
 function selectView(view) {
   controls.workspace.dataset.view = view;
   for (const name of ['text', 'files']) controls['view-' + name].setAttribute('aria-pressed', String(view === name));
+  updates.sync();
 }
 
 controls['view-text'].addEventListener('click', () => selectView('text'));
@@ -397,7 +396,7 @@ async function open(access, { writer: offeredWriter, code: shortCode, stableId: 
         writer = null;
       }
     }
-    const incoming = await readPublication(access);
+    const incoming = await readPublication(access, { notify: true, credential: owner ?? writer });
     let full;
     if ((offeredWriter || shared) && !owner && !writer) {
       ({ writer, stableId, full } = await registerRecipient(access, stableId, offeredWriter, shared, rejectedWriter));
@@ -417,7 +416,9 @@ async function open(access, { writer: offeredWriter, code: shortCode, stableId: 
     }
     showWorkspace({ ...incoming, access, stableId, owner, writer, mode: settings?.mode, canWrite: settings?.canWrite }, incoming.content);
     report(full ? 'Все места в обмене заняты. Передачу можно читать.'
-      : incoming.content.text || incoming.content.files.length ? '' : 'Данные ещё не отправлены.');
+      : !incoming.content.text && !incoming.content.files.length ? 'Данные ещё не отправлены.'
+      : settings?.delivery ? '' : incoming.content.files.length === 1 ? 'Файл получен.'
+      : incoming.content.files.length ? 'Файлы получены.' : 'Текст получен.');
   } catch (error) {
     if (request !== generation) return;
     showHome();
@@ -510,11 +511,14 @@ controls.send.addEventListener('click', async () => {
   const request = ++generation;
   const sentRevision = revision;
   lock(true);
+  updates.startSend();
   report('Отправляем…');
   try {
-    const result = await publishPublication({ ...session, owner: session.owner ?? session.writer }, { text, files: Array.from(files) });
+    const content = compose();
+    const result = await publishPublication({ ...session, track: true, owner: session.owner ?? session.writer }, content);
     if (request !== generation) return;
-    session = { ...session, ...result };
+    session = { ...session, ...result, content, contentVersion: result.contentVersion ?? result.version, download: null };
+    updates.sent();
     savedRevision = sentRevision;
     showExpiry();
     report(revision === savedRevision ? 'Отправлено.' : 'Отправлено. Новые изменения ещё не отправлены.');
@@ -523,7 +527,7 @@ controls.send.addEventListener('click', async () => {
   } finally {
     if (request === generation) {
       lock(false);
-      controls.send.focus();
+      if (document.activeElement === document.body) controls.send.focus();
     }
   }
 });
@@ -727,7 +731,17 @@ const pairing = setupPairing({
     report('Устройства соединены.');
     void refreshExchange();
   },
-  async onEnvelope(blob, { access }) {
+  onReceiving({ access }, active, hasFiles) {
+    // The header has only a byte count. Large payloads cannot be text alone.
+    if (peer?.access.id === access.id) updates.sending(active, hasFiles);
+  },
+  onDownload({ access }, clock) {
+    if (peer?.access.id === access.id && peer.order.role === peer.role &&
+        peer.order.clock === clock && peer.latest?.files.length) {
+      updates.delivered('download', revision !== savedRevision);
+    }
+  },
+  async onEnvelope(blob, { access, download }) {
     const current = peer;
     if (!current || current.access.id !== access.id) throw Error('Pair is closed');
     const other = current.role === 'owner' ? 'recipient' : 'owner';
@@ -743,6 +757,9 @@ const pairing = setupPairing({
           settings.locator !== current.continuation.id) return false;
       received.checkpointVersion = settings.version;
     }
+    received.change = await changes(current.latest ?? session.content, received.content);
+    if (peer !== current) throw Error('Pair is closed');
+    bindDownloads(received.content, () => download(received.revision.clock));
     if (compareRevision(received.revision, current.order) <= 0) return;
     if (current.pending && compareRevision(received.revision, current.pending.order) < 0) {
       current.pending.fallback = received;
@@ -753,13 +770,14 @@ const pairing = setupPairing({
   onDisconnected({ access }) {
     if (!peer || peer.access.id !== access.id) return;
     peer.channel = null;
+    updates.sending(false);
     controls['send-label'].textContent = 'Сохранить по ссылке';
     report('Соединение прервано. Можно сохранить данные по ссылке.');
     void saveAfterDisconnect(peer);
   },
 });
 
-function applyIncoming(current, { revision: order, content, checkpointVersion }) {
+function applyIncoming(current, { revision: order, content, checkpointVersion, change }) {
   const supersedesConcurrentSend = order.clock === current.order.clock && current.order.role === current.role;
   current.order = order;
   current.latest = content;
@@ -767,20 +785,23 @@ function applyIncoming(current, { revision: order, content, checkpointVersion })
   if (supersedesConcurrentSend && revision === savedRevision) ++revision;
   const state = revision === savedRevision ? current.state : editDraft(current.state, compose());
   current.state = receiveVersion(state, state.version + 1, content);
-  if (!writable(session)) {
-    controls['read-text'].textContent = content.text;
-    controls['copy-text'].disabled = !content.text;
-    readFiles = Array.from(content.files);
-    showFiles(false);
-  } else if (!current.state.dirty) {
-    editor.value = content.text;
-    controls['copy-text'].disabled = !editor.value;
-    files = Array.from(content.files);
-    showFiles(true);
-    report('Получено.');
-  } else {
-    report('Пришла новая версия с другого устройства. Черновик сохранён.');
+  presentIncoming(content, change, writable(session) && current.state.dirty);
+}
+
+function presentIncoming(content, change, conflict) {
+  session.content = content;
+  if (!conflict) {
+    const editable = writable(session);
+    if (change.text) {
+      if (editable) editor.value = content.text;
+      else controls['read-text'].textContent = content.text;
+      controls['copy-text'].disabled = !content.text;
+    }
+    if (editable) files = Array.from(content.files);
+    else readFiles = content.files;
+    showFiles(editable);
   }
+  updates.receive(content, change, conflict);
 }
 
 async function pairExchangeSettings(current, credential) {
@@ -890,6 +911,8 @@ async function sendToPeer() {
       report(hasChanges ? 'Сохранено. Новые изменения ещё не отправлены.' : 'Сохранено. Передачу можно открыть по ссылке.');
       return;
     }
+    updates.startSend();
+    report('Отправляем…');
     const version = current.state.version;
     const order = { clock: current.order.clock + 1, role: current.role };
     const pending = { order, fallback: null };
@@ -912,7 +935,9 @@ async function sendToPeer() {
       report('Пришла новая версия. Проверь черновик перед отправкой.');
       return;
     }
-    await current.channel.send(blob);
+    await current.channel.send(blob, () => {
+      if (peer === current && current.state.version === version) report('Отправлено.');
+    });
     if (peer !== current) return;
     if (current.state.version === version) {
       current.order = order;
@@ -921,7 +946,9 @@ async function sendToPeer() {
       current.state = createEditorState(version, content);
       savedRevision = sentRevision;
       current.draftRevision = undefined;
-      report(revision === savedRevision ? 'Отправлено.' : 'Отправлено. Новые изменения ещё не отправлены.');
+      session.content = content;
+      updates.sent();
+      updates.delivered('received', revision !== savedRevision);
       if (settings?.mode === 'read') {
         try { await storePairSnapshot(current, content, settings.version); }
         catch {
@@ -943,7 +970,7 @@ async function sendToPeer() {
   } finally {
     current.pending = null;
     lock(false);
-    if (!controls.send.hidden) controls.send.focus();
+    if (!controls.send.hidden && document.activeElement === document.body) controls.send.focus();
     void saveAfterDisconnect(current);
   }
 }
@@ -957,7 +984,7 @@ function openPair(invitation) {
 
 async function refreshExchange() {
   const current = session;
-  if (busy || refreshBusy || !(current?.owner || current?.writer || current?.pairOwner)) return;
+  if (busy || refreshBusy || !current || current.revoked || current.expired) return;
   refreshBusy = true;
   try {
     if (current.direct) {
@@ -972,7 +999,10 @@ async function refreshExchange() {
     }
     let settings;
     const stableId = groupFor(current);
-    try { settings = await exchangeSettings(stableId, current.owner ?? current.writer); }
+    const credential = current.owner ?? current.writer;
+    try {
+      settings = credential ? await exchangeSettings(stableId, credential) : await inspectPublication(current.access);
+    }
     catch (error) {
       if (error.status !== 403 || current.owner || session !== current) throw error;
       let readOnly;
@@ -994,18 +1024,43 @@ async function refreshExchange() {
     }
     if (session !== current || busy) return;
     if (current.writer) void rotationKeyFor(stableId, current.writer, false).catch(() => {});
-    renderExchange(settings);
+    if (credential) renderExchange(settings);
     const rotated = settings.locator && settings.locator !== current.access.id;
-    if (!rotated && settings.version === current.version && settings.canWrite === writable(current)) return;
+    if (!rotated && settings.version === current.version) {
+      if (settings.canWrite !== writable(current)) {
+        const previousConflict = conflictVersion;
+        showWorkspace({ ...current, canWrite: settings.canWrite }, current.content);
+        conflictVersion = previousConflict;
+      }
+      if (!settings.uploading) updates.delivered(settings.delivery, revision !== savedRevision);
+      updates.sending(settings.uploading);
+      return;
+    }
     let access = current.access;
     if (rotated) {
       const pair = localRotationKey(stableId, Boolean(current.owner));
       access = await openRotationAccess(stableId, settings.locator, settings.recovery, pair?.privateKey);
     }
-    const incoming = await readPublication(access, { confirm: false });
+    const incoming = await readPublication(access, { confirm: false, notify: true, credential });
+    if (session !== current || busy) return;
+    const change = await changes(current.content, incoming.content);
     if (session !== current || busy) return;
     const contentMayHaveChanged = incoming.contentVersion > (current.contentVersion ?? current.version);
     const changed = contentMayHaveChanged && revision !== savedRevision && writable(current);
+    const other = !settings.delivery || incoming.version !== settings.version;
+    if (!rotated && settings.canWrite === writable(current)) {
+      Object.assign(current, { download: null }, incoming);
+      bindDownloads(incoming.content, incoming.download);
+      showExpiry();
+      if (changed) conflictVersion = incoming.version;
+      if (contentMayHaveChanged && other) presentIncoming(incoming.content, change, changed);
+      else {
+        updates.reset();
+        if (!changed) showWorkspace(current, incoming.content);
+        if (changed) report('Версия обновлена в другой вкладке. Черновик сохранён.');
+      }
+      return;
+    }
     const active = document.activeElement;
     const previousConflict = conflictVersion;
     if (rotated) {
@@ -1014,15 +1069,21 @@ async function refreshExchange() {
       if (revision !== savedRevision) drafts.set(access.id, compose());
       if (!sharePanel.hidden) closeShare(false);
     }
-    showWorkspace({ ...current, ...incoming, access, stableId, canWrite: settings.canWrite,
+    showWorkspace({ ...current, download: null, ...incoming, access, stableId, canWrite: settings.canWrite,
       ...(rotated && { shortCode: null, creatingCode: false }) }, incoming.content);
     if (previousConflict !== undefined && writable(session)) conflictVersion = incoming.version;
     if (active?.getClientRects().length && (!exchangeDialog.open || exchangeDialog.contains(active))) active.focus();
-    if (changed) {
-      conflictVersion = incoming.version;
-      report('Пришла новая версия. Черновик сохранён.');
+    if (changed) conflictVersion = incoming.version;
+    if (contentMayHaveChanged && other) updates.receive(incoming.content, change, changed && writable(session));
+  } catch (error) {
+    if (session === current && !current.direct) {
+      updates.sending(false);
+      if (error.status === 404 && !current.expired) {
+        current.expired = true;
+        report('Ссылка больше не действует. Данные в этой вкладке можно сохранить.', true);
+      }
     }
-  } catch { /* A retry on the next tick keeps local edits intact. */ }
+  }
   finally { refreshBusy = false; }
 }
 

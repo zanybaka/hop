@@ -14,6 +14,10 @@ const STATIC = new Map([
   ['/version.json', ['../web/version.json', 'application/json']],
   ['/style.css', ['../web/style.css', 'text/css']],
   ['/app.mjs', ['../web/app.mjs', 'text/javascript']],
+  ['/updates.mjs', ['../web/updates.mjs', 'text/javascript']],
+  ['/alerts.mjs', ['../web/alerts.mjs', 'text/javascript']],
+  ['/notify-sw.js', ['../web/notify-sw.js', 'text/javascript']],
+  ['/manifest.webmanifest', ['../web/manifest.webmanifest', 'application/manifest+json']],
   ['/pair.mjs', ['../web/pair.mjs', 'text/javascript']],
   ['/qr.mjs', ['../web/qr.mjs', 'text/javascript']],
   ...['publication', 'envelope', 'container', 'editor-state', 'direct-revision', 'local-channel',
@@ -156,7 +160,7 @@ export async function startServer(directory, {
         let created;
         try {
           const { id, locator, rotation, version, bytes, hasFiles, protected: guarded, lifetime } = body;
-          created = storage.reserve({ id, locator, rotation, version, bytes, ownerHash, hasFiles, protected: guarded, lifetime });
+          created = storage.reserve({ id, locator, rotation, version, bytes, ownerHash, hasFiles, track: body.track === true, protected: guarded, lifetime });
         } catch (error) {
           admission.cancelReserve(hold);
           throw error;
@@ -184,6 +188,8 @@ export async function startServer(directory, {
           ...headers, 'content-type': 'application/octet-stream', 'content-length': result.size,
           'x-hop-version': result.version, 'x-hop-expires-at': result.expiresAt,
           ...(result.contentVersion !== result.version && { 'x-hop-content-version': result.contentVersion }),
+          ...(result.uploading && { 'x-hop-uploading': '1' }),
+          ...(result.tracked && { 'x-hop-delivery': '1' }),
           ...(result.receipt && { 'x-hop-receipt': result.receipt }),
         });
         if (head) res.end();
@@ -191,8 +197,16 @@ export async function startServer(directory, {
         return;
       }
       const receipt = /^\/api\/v1\/receipts\/([a-f0-9-]{36})$/.exec(path);
-      if (receipt && method === 'POST') return json(200, await storage.confirm(receipt[1]));
-      const route = /^\/api\/v1\/pairing\/(offers|joins|status|decision|cancel|signal|code|relay|leave)$/.exec(path)?.[1];
+      if (receipt && method === 'POST') {
+        const mode = req.headers['x-hop-delivery'];
+        return json(200, await storage.confirm(receipt[1], {
+          activity: mode !== 'passive', notify: mode === 'active' || mode === 'passive',
+          fingerprint: bearer && createHash('sha256').update(bearer).digest('hex'),
+        }));
+      }
+      const download = /^\/api\/v1\/records\/([a-f0-9]{64})\/download$/.exec(path);
+      if (download && method === 'POST') return json(200, storage.download(download[1], (await jsonBody(req))?.ticket));
+      const route = /^\/api\/v1\/pairing\/(offers|joins|status|decision|cancel|signal|code|relay|download|leave)$/.exec(path)?.[1];
       if (route) {
         if (req.headers.origin && req.headers.origin !== (publicOrigin ?? `http://${req.headers.host}`)) {
           return json(403, { error: 'forbidden' });
@@ -223,9 +237,11 @@ export async function startServer(directory, {
         if (route === 'cancel' && method === 'POST') return json(200, pairing.cancel(bearer));
         if (route === 'signal' && method === 'GET') return json(200, { signal: pairing.readSignal(bearer) });
         if (route === 'signal' && method === 'POST') return json(200, pairing.writeSignal(bearer, await jsonBody(req, 400_000)));
+        if (route === 'download' && method === 'POST') return json(200, pairing.download(bearer, (await jsonBody(req))?.clock));
         if (route === 'leave' && method === 'POST') return json(200, pairing.markLeft(bearer));
         if (route === 'relay' && method === 'GET') {
           const result = pairing.takeRelay(bearer, { peek: head });
+          if (result.downloaded) headers['x-hop-downloaded'] = result.downloaded;
           if (result.closed) {
             res.writeHead(410, headers);
             res.end();

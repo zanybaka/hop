@@ -1,4 +1,4 @@
-import { offerPair, joinPair, decidePair, cancelPair, pairStatus, invitationLink, pairSignals, writeRelay, readRelay, leaveRelay } from './src/pairing-client.mjs';
+import { offerPair, joinPair, decidePair, cancelPair, pairStatus, invitationLink, pairSignals, writeRelay, readRelay, reportDownload, leaveRelay } from './src/pairing-client.mjs';
 import { connectLocal } from './src/local-channel.mjs';
 import { registerPairCode } from './src/short-code.mjs';
 import { qrImage } from './qr.mjs';
@@ -15,7 +15,7 @@ function delay(signal) {
   });
 }
 
-export function setupPairing({ onConnected, onEnvelope, onDisconnected }) {
+export function setupPairing({ onConnected, onEnvelope, onReceiving, onDownload, onDisconnected }) {
   const byId = id => document.getElementById(id);
   const dialog = byId('pair-dialog');
   const start = byId('pair-start');
@@ -120,7 +120,8 @@ export function setupPairing({ onConnected, onEnvelope, onDisconnected }) {
       dismiss.focus();
       const signals = await pairSignals(current.token, current.invitation);
       const access = { id: current.invitation.invitation, secret: current.invitation.secret };
-      const info = { role: current.role, access };
+      const info = { role: current.role, access,
+        download: clock => reportDownload(current.token, clock, signal).catch(() => {}) };
       let activate;
       let channelClosed = false;
       const ready = new Promise(resolve => { activate = resolve; });
@@ -128,7 +129,8 @@ export function setupPairing({ onConnected, onEnvelope, onDisconnected }) {
       const channel = await connectLocal({
         ...signals, role: current.role, signal,
         writeRelay: bytes => writeRelay(current.token, bytes, signal),
-        readRelay: () => readRelay(current.token, signal),
+        readRelay: () => readRelay(current.token, signal, clock => onDownload(info, clock)),
+        onReceiving: (active, hasFiles) => onReceiving(info, active, hasFiles),
         leaveRelay: () => leaveRelay(current.token),
         async onMessage(blob) {
           await ready;

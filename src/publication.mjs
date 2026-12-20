@@ -94,7 +94,7 @@ export async function saveCheckpoint(access, content) {
 }
 
 export function publishPublication(state, content) {
-  return send(state, content);
+  return send(state, content, state.track ? { track: true } : {});
 }
 
 export async function rotatePublication(state, content, { member, access, recovery }) {
@@ -104,7 +104,14 @@ export async function rotatePublication(state, content, { member, access, recove
   return { ...saved, access };
 }
 
-export async function readPublication(access, { confirm = true } = {}) {
+export async function inspectPublication(access) {
+  if (!/^[a-f0-9]{64}$/.test(access.id ?? '')) throw new PublicationError(400);
+  const response = await checked(await fetch(api + '/records/' + access.id, { method: 'HEAD', cache: 'no-store' }));
+  return { version: Number(response.headers.get('x-hop-version')), canWrite: false,
+    uploading: response.headers.has('x-hop-uploading') };
+}
+
+export async function readPublication(access, { confirm = true, notify = false, credential } = {}) {
   if (!/^[a-f0-9]{64}$/.test(access.id ?? '')) throw new PublicationError(400);
   const response = await checked(await fetch(api + '/records/' + access.id, { cache: 'no-store' }));
   const content = await decryptTransfer(access, await response.blob());
@@ -112,14 +119,26 @@ export async function readPublication(access, { confirm = true } = {}) {
   const contentVersion = Number(response.headers.get('x-hop-content-version') ?? version);
   let expiresAt = Number(response.headers.get('x-hop-expires-at'));
   const receipt = response.headers.get('x-hop-receipt');
-  if (receipt && confirm) {
+  // Old servers treat every receipt as activity, so passive reads require explicit support.
+  const tracked = notify && response.headers.has('x-hop-delivery');
+  let download;
+  if (receipt && (confirm || tracked)) {
     // A delivery can succeed even if the follow-up confirmation fails.
     try {
-      const confirmed = await fetch(api + '/receipts/' + receipt, { method: 'POST' });
-      if (confirmed.ok) ({ expiresAt } = await confirmed.json());
+      const headers = tracked ? { 'x-hop-delivery': confirm ? 'active' : 'passive',
+        ...(credential && { authorization: 'Bearer ' + credential }) } : {};
+      const confirmed = await fetch(api + '/receipts/' + receipt, { method: 'POST', headers });
+      if (confirmed.ok) {
+        const result = await confirmed.json();
+        expiresAt = result.expiresAt;
+        if (result.download) download = () => fetch(api + '/records/' + access.id + '/download', {
+          method: 'POST', keepalive: true, headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ ticket: result.download }),
+        }).catch(() => {});
+      }
     } catch { /* The original deadline is still usable. */ }
   }
-  return { content, version, contentVersion, expiresAt };
+  return { content, version, contentVersion, expiresAt, ...(download && { download }) };
 }
 
 export async function exchangeSettings(id, credential, action, payload) {

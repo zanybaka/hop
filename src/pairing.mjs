@@ -152,6 +152,13 @@ export function createPairing({ now = Date.now, offerLifetime = 300_000, maxOffe
       queue.push(Buffer.from(bytes));
       return {};
     },
+    download(token, clock) {
+      const { entry, role } = approved(token);
+      if (!Number.isSafeInteger(clock) || clock < 1) throw new PairingError('invalid');
+      const key = role === 'owner' ? 'recipientDownloaded' : 'ownerDownloaded';
+      entry[key] = Math.max(entry[key] ?? 0, clock);
+      return {};
+    },
     markLeft(token) {
       const { entry, role } = approved(token);
       entry[role === 'owner' ? 'leftOwner' : 'leftRecipient'] = true;
@@ -162,7 +169,8 @@ export function createPairing({ now = Date.now, offerLifetime = 300_000, maxOffe
       const queue = role === 'owner' ? entry.toOwner : entry.toRecipient;
       const frame = (peek ? queue?.[0] : queue?.shift()) ?? null;
       const otherLeft = role === 'owner' ? Boolean(entry.leftRecipient) : Boolean(entry.leftOwner);
-      return { frame, closed: !frame && otherLeft };
+      const downloaded = role === 'owner' ? entry.ownerDownloaded : entry.recipientDownloaded;
+      return { frame, closed: !frame && otherLeft, ...(downloaded && { downloaded }) };
     },
   };
 }
