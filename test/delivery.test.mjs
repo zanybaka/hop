@@ -3,6 +3,7 @@ import { test } from 'node:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as pause } from 'node:timers/promises';
 import { startServer } from '../src/server.mjs';
 import { newTransfer } from '../src/envelope.mjs';
 import { HOUR } from '../src/expiry.mjs';
@@ -36,7 +37,16 @@ test('progress, passive receipts and download clicks are bounded by the current 
     await response.arrayBuffer();
     return url + 'receipts/' + response.headers.get('x-hop-receipt');
   };
-  const receipt = async (address, headers = {}) => post(address, {}, { 'x-hop-delivery': 'passive', ...headers });
+  // The last byte can reach this process before the server marks the read complete. Until then the
+  // receipt answers 409 and stays valid.
+  const confirm = async (address, headers) => {
+    for (let attempt = 0; ; attempt += 1) {
+      const response = await post(address, {}, headers);
+      if (response.status !== 409 || attempt === 200) return response;
+      await pause(5);
+    }
+  };
+  const receipt = async (address, headers = {}) => confirm(address, { 'x-hop-delivery': 'passive', ...headers });
   const download = ticket => post(path + '/download', { ticket });
   await put(await reserve(0, false));
   assert.equal((await status()).delivery, undefined);
@@ -50,7 +60,7 @@ test('progress, passive receipts and download clicks are bounded by the current 
   assert.equal(await progress(), false);
   await put(await reserve(1));
   assert.equal((await status()).delivery, 'sent');
-  const saved = await (await post(await read(), {})).json();
+  const saved = await (await confirm(await read())).json();
   now += 1000;
   assert.equal((await (await receipt(await read(), auth)).json()).download, undefined);
   assert.equal((await status()).delivery, 'sent');

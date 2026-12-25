@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
+import { syncBuiltinESMExports } from 'node:module';
 import { test } from 'node:test';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { statfsSync } from 'node:fs';
@@ -7,6 +9,31 @@ import { join } from 'node:path';
 import { createAdmission } from '../src/admission.mjs';
 import { startServer } from '../src/server.mjs';
 import { decryptTransfer, encryptTransfer, newTransfer } from '../src/envelope.mjs';
+
+// The server groups addresses with a random key, so two test addresses sometimes shared one limit
+// and the test failed. The key is fixed in this file only.
+const createHmac = crypto.createHmac;
+const KEY = 'admission-test-4';
+const group = (address, count = 128) =>
+  createHmac('sha256', KEY).update(address).digest().readUInt32BE(0) % count;
+crypto.createHmac = algorithm => createHmac(algorithm, KEY);
+syncBuiltinESMExports();
+
+test('addresses share a limit only inside one group', () => {
+  const used = [1, 2, 3, 4, 8, 9, 20, 30, 31, 40, 41, 42, 70].map(last => `192.0.2.${last}`).concat('2001:db8::2');
+  assert.equal(new Set(used.map(address => group(address))).size, used.length);
+  const pool = Array.from({ length: 254 }, (_, index) => `198.51.100.${index + 1}`);
+  const [first] = pool;
+  const neighbour = pool.find(address => address !== first && group(address) === group(first));
+  const stranger = pool.find(address => group(address) !== group(first));
+  assert.ok(neighbour && stranger);
+  for (const claim of ['claimReserve', 'claimPair']) {
+    const admission = createAdmission({ reservePerSource: 1, pairPerSource: 1 });
+    admission[claim](first, 10);
+    assert.throws(() => admission[claim](neighbour, 10), { code: 'limited' });
+    admission[claim](stranger, 10);
+  }
+});
 
 test('admission counters stay at their fixed size', () => {
   const admission = createAdmission({

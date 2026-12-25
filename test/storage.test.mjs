@@ -193,9 +193,12 @@ test('state directory, databases and the lock journal are readable only by the o
 test('expired data is cleaned from disk while storage is idle', async t => {
   let time = 0;
   const f = await fixture(t, { now: () => time, sweepInterval: 10 });
-  const { token } = f.store.reserve({ ...initial, lifetime: 100 });
+  // The upload timeout runs on the real clock and is cut to the lifetime, so a short lifetime
+  // aborted the upload on a busy machine.
+  const lifetime = 60_000;
+  const { token } = f.store.reserve({ ...initial, lifetime });
   await push(f.store, token, 'first');
-  time = 100;
+  time = lifetime;
   const blobs = join(f.directory, 'blobs');
   await until(async () => (await readdir(blobs)).length === 0);
 });
