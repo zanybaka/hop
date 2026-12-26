@@ -144,6 +144,22 @@ controls.theme.addEventListener('click', () => {
   applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
 });
 
+const flightToggle = controls['flight-toggle'];
+flightToggle.addEventListener('click', () => {
+  const paused = controls.home.toggleAttribute('data-paused');
+  const label = paused ? 'Продолжить анимацию' : 'Приостановить анимацию';
+  flightToggle.setAttribute('aria-label', label);
+  flightToggle.title = label;
+  flightToggle.querySelector('path').setAttribute('d', paused ? 'M7 4L19 12L7 20Z' : 'M8 5v14M16 5v14');
+});
+const diagram = document.querySelector('.diagram');
+new IntersectionObserver(([entry]) => {
+  diagram.toggleAttribute('data-offscreen', !entry.isIntersecting);
+}).observe(diagram);
+document.addEventListener('visibilitychange', () => {
+  diagram.toggleAttribute('data-background', document.hidden);
+});
+
 function showExpiry() {
   const time = controls.expires;
   if (!session?.expiresAt) {
@@ -1257,7 +1273,9 @@ controls['exchange-mode'].addEventListener('click', async () => {
   const connection = current.direct ? peer : null;
   const mode = current.mode === 'exchange' ? 'read' : 'exchange';
   lock(true);
-  reportAt('mode-status', 'Сохраняем режим…');
+  reportAt('mode-status');
+  const button = controls['exchange-mode'];
+  button.setAttribute('aria-busy', 'true');
   try {
     if (connection) {
       connection.changingMode = true;
@@ -1273,21 +1291,17 @@ controls['exchange-mode'].addEventListener('click', async () => {
     } else {
       renderExchange(await exchangeSettings(groupFor(current), current.owner, 'mode', { mode }));
     }
-    reportAt('mode-status');
-  }
-  catch (error) {
-    const message = error.status === 409
-      ? 'Данные обновились. Повтори смену режима.'
-      : 'Режим не сохранился. Проверь соединение и повтори.';
+  } catch (error) {
+    const message = error.status === 409 ? 'Есть изменения. Повтори' : 'Не сохранено. Повтори';
     reportAt('mode-status', message, true);
-  }
-  finally {
+  } finally {
+    button.removeAttribute('aria-busy');
     lock(false);
     if (connection) {
       connection.changingMode = false;
       void saveAfterDisconnect(connection);
     }
-    if (session === current) controls['exchange-mode'].focus();
+    if (session === current && document.activeElement === document.body) button.focus({ preventScroll: true });
   }
 });
 setInterval(refreshExchange, 1500);

@@ -1,4 +1,4 @@
-// Run on the home page. Seek both deliveries, then restore playback.
+// Run on the home page. Seek multiple cycles, then restore playback.
 () => {
   const diagram = document.querySelector('.diagram');
   if (!diagram?.getClientRects().length) throw Error('Open the home page at full height');
@@ -15,7 +15,7 @@
       throw Error('File missed its target or disappeared early');
   };
   const [flight] = file.getAnimations();
-  const summit = diagram.querySelector("#summit");
+  const summit = diagram.querySelector('#summit');
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
     if (flight) throw Error('Motion enabled with reduced motion');
     check(summit);
@@ -23,17 +23,20 @@
   }
   if (!flight) throw Error('Missing flight animation');
   const time = flight.currentTime;
-  const {duration, endTime} = flight.effect.getComputedTiming();
+  const {duration, iterations} = flight.effect.getComputedTiming();
+  if (iterations !== Infinity) throw Error('Flight does not loop');
   try {
-    for (const cycle of [0, 1]) {
+    for (const cycle of [0, 1, 3]) {
       flight.currentTime = (cycle + .075) * duration;
       check(laptop);
-      flight.currentTime = (cycle + .925) * duration;
+      flight.currentTime = (cycle + .38) * duration;
+      check(summit);
+      flight.currentTime = (cycle + .70) * duration;
+      check(phone);
+      flight.currentTime += 500;
       check(phone);
     }
-    flight.currentTime = endTime;
-    check(summit);
-    return 'landed twice';
+    return 'loop with pause';
   } finally {
     flight.currentTime = time;
   }

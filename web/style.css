@@ -54,6 +54,7 @@ main, section, aside, form, .row, .between { min-width: 0; min-height: 0; }
 #home { display: grid; grid-template-columns: minmax(0, 1fr); overflow: auto; align-items: center; justify-items: center; scrollbar-gutter: stable both-edges; }
 .start { width: min(100%, 556px); padding: 12px 6px 32px; text-align: center; margin: auto; }
 .diagram { display: block; width: 84%; height: auto; margin: 0 auto 32px; overflow: visible; }
+#flight-toggle { display: none; }
 /* The flight and the paper trail share the two screen centers in the SVG viewBox. */
 @media (prefers-reduced-motion: no-preference) {
   @supports (offset-path: path("M0 0L1 1")) {
@@ -61,19 +62,24 @@ main, section, aside, form, .row, .between { min-width: 0; min-height: 0; }
       transform: none;
       offset-path: path("M72 124 Q271.5 -36 471 116.5");
       offset-rotate: 0deg;
-      /* Two deliveries, then settle on the central sheet. */
-      animation: transfer 1.92s linear 2.5 forwards;
+      animation: transfer 2.6s linear infinite;
+    }
+    @media (height > 520px) {
+      #brand:not([hidden]) ~ .head-actions #flight-toggle { display: inline-flex; }
+    }
+    #home[data-paused] .flight, .diagram:is([data-offscreen], [data-background]) .flight, body:has(dialog[open]) .flight {
+      animation-play-state: paused;
     }
     @keyframes transfer {
       0%, 100% { opacity: 0; }
-      5%, 95% { opacity: 1; }
-      0%, 10% { offset-distance: 0%; transform: rotate(0deg) scale(.44); animation-timing-function: ease-in; }
-      25% { offset-distance: 15%; transform: rotate(-29deg) scale(.62); }
-      38% { offset-distance: 35%; transform: rotate(-15deg) scale(.9); animation-timing-function: ease-out; }
-      50% { offset-distance: 50%; transform: rotate(0deg) scale(1); animation-timing-function: ease-in; }
-      62% { offset-distance: 65%; transform: rotate(13deg) scale(.9); }
-      75% { offset-distance: 85%; transform: rotate(27deg) scale(.62); animation-timing-function: ease-out; }
-      90%, 100% { offset-distance: 100%; transform: rotate(0deg) scale(.44); }
+      5%, 94% { opacity: 1; }
+      0%, 8% { offset-distance: 0%; transform: rotate(0deg) scale(.44); animation-timing-function: ease-in; }
+      19% { offset-distance: 15%; transform: rotate(-29deg) scale(.62); }
+      29% { offset-distance: 35%; transform: rotate(-15deg) scale(.9); animation-timing-function: ease-out; }
+      38% { offset-distance: 50%; transform: rotate(0deg) scale(1); animation-timing-function: ease-in; }
+      47% { offset-distance: 65%; transform: rotate(13deg) scale(.9); }
+      57% { offset-distance: 85%; transform: rotate(27deg) scale(.62); animation-timing-function: ease-out; }
+      68%, 100% { offset-distance: 100%; transform: rotate(0deg) scale(.44); }
     }
   }
 }
@@ -131,7 +137,26 @@ h2, .work-grid .between label:not(.file-control) { font-size: 20px; font-weight:
 .summary > div:last-child:has(#mode-control[hidden] + #exchange-open[hidden]) { display: none; }
 #expires { font-variant-numeric: tabular-nums; }
 #mode-control, .work-grid, .update-row, .text-area { min-width: 0; min-height: 0; }
-#mode-status, #file-status { max-height: 4.2em; overflow: auto; flex: none; }
+#mode-control { display: grid; }
+#exchange-mode, #mode-status { grid-area: 1 / 1; }
+#exchange-mode[aria-busy=true] { cursor: progress; opacity: 1; }
+#exchange-mode[aria-busy=true] .track::before {
+  box-sizing: border-box;
+  background: transparent;
+  border: 2px solid var(--paper);
+  border-right-color: transparent;
+}
+@media (prefers-reduced-motion: no-preference) {
+  #exchange-mode[aria-busy=true] .track::before { animation: saving .8s linear infinite; }
+  @keyframes saving { to { transform: rotate(1turn); } }
+}
+/* Keep feedback within the switch's existing hit area, even on a short screen. */
+#exchange-mode:has(+ [data-error]) { padding-block: 0 18px; }
+#mode-status {
+  align-self: end; text-align: center; pointer-events: none;
+  font-size: 13px; line-height: 18px; contain: inline-size;
+}
+#file-status { max-height: 4.2em; overflow: auto; flex: none; }
 #read-text { white-space: pre-wrap; overflow-wrap: anywhere; overflow: auto; font-family: inherit; margin: 0; }
 #files-empty { overflow: auto; }
 .work-actions { padding-block: 18px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }

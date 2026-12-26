@@ -65,6 +65,10 @@
     }
 
   }
+  // Saving or retrying must not add a row above the editor.
+  const mode = document.querySelector('#exchange-mode');
+  if (!modal && visible(mode) && mode.parentElement.getBoundingClientRect().height > mode.getBoundingClientRect().height + .5)
+    issues.push({rule:'mode-status-shift',element:mode.id});
   // A flexible status can shrink to a single letter between the update and send buttons.
   const status=document.querySelector('#status');
   if(!modal && visible(status) && visible(document.querySelector('#show-update')) && status.firstChild?.nodeType===3) {
