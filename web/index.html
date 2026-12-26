@@ -50,34 +50,21 @@
           <div class="start">
             <svg class="diagram" viewBox="0 0 510 176" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
               <defs>
-                <g id="leaf" stroke="var(--accent)" stroke-width="1.5" fill="var(--bg)"><path d="M-21 -31H11L23 -19V31H-21Z"/><path d="M11 -31V-19H23"/></g>
-                <g id="file" stroke-width="1.5"><path d="M-21 -31H11L23 -19V31H-21Z" fill="var(--accent)" stroke="var(--accent)"/><path d="M11 -31V-19H23" stroke="var(--on)"/><path d="M-11 -7H12M-11 0H12M-11 7H6" stroke="var(--on)" stroke-width="2.2"/></g>
+                <g id="leaf" stroke="var(--accent)" stroke-opacity=".65" fill="var(--bg)"><path d="M-22 -31H10L22 -19V31H-22Z"/><path d="M10 -31V-19H22"/></g>
+                <g id="file" stroke-width="1.5"><path d="M-22 -31H10L22 -19V31H-22Z" fill="var(--accent)" stroke="var(--accent)"/><path d="M10 -31V-19H22" stroke="var(--on)"/><path d="M-11 -7H12M-11 0H12M-11 7H6" stroke="var(--on)" stroke-width="2.2"/></g>
               </defs>
-              <path d="M75 143Q254 -146 450 143" stroke="var(--accent)" stroke-width="1.7" stroke-dasharray="2 7"/>
               <g stroke-width="2.3" fill="var(--bg)"><rect x="14" y="87" width="116" height="75" rx="6"/><path d="M3 161H141Q141 169 132 169H12Q3 169 3 161Z"/><path d="M60 161h24l-3 3H63Z" fill="currentColor"/><circle fill="currentColor" stroke="none" cx="72" cy="93" r="1.6"/>
               <rect x="443" y="64" width="56" height="105" rx="9"/><rect x="463" y="70" width="16" height="3" rx="1.5" fill="currentColor" stroke="none"/><path d="M464 163H478"/></g>
-              <g stroke="var(--accent)" stroke-width="2"><path d="M44 127h26m-26 7h22m-22 7h26M458 99h25m-25 7h17m-17 7h22" opacity=".6"/></g>
-              <use href="#leaf" transform="translate(83 120) rotate(-41.67) scale(0.47)" opacity="0.52"/>
-              <use href="#leaf" transform="translate(425 120) rotate(41.67) scale(0.47)" opacity="0.52"/>
-              <use href="#leaf" transform="translate(100.1 105.56) rotate(-38.69) scale(0.5707)" opacity="0.6112"/>
-              <use href="#leaf" transform="translate(407.9 105.56) rotate(38.69) scale(0.5707)" opacity="0.6112"/>
-              <use href="#leaf" transform="translate(117.2 92.64) rotate(-35.45) scale(0.6608)" opacity="0.6928"/>
-              <use href="#leaf" transform="translate(390.8 92.64) rotate(35.45) scale(0.6608)" opacity="0.6928"/>
-              <use href="#leaf" transform="translate(134.3 81.24) rotate(-31.92) scale(0.7403)" opacity="0.7648"/>
-              <use href="#leaf" transform="translate(373.7 81.24) rotate(31.92) scale(0.7403)" opacity="0.7648"/>
-              <use href="#leaf" transform="translate(151.4 71.36) rotate(-28.10) scale(0.8092)" opacity="0.8272"/>
-              <use href="#leaf" transform="translate(356.6 71.36) rotate(28.10) scale(0.8092)" opacity="0.8272"/>
-              <use href="#leaf" transform="translate(168.5 63) rotate(-23.99) scale(0.8675)" opacity="0.88"/>
-              <use href="#leaf" transform="translate(339.5 63) rotate(23.99) scale(0.8675)" opacity="0.88"/>
-              <use href="#leaf" transform="translate(185.6 56.16) rotate(-19.60) scale(0.9152)" opacity="0.9232"/>
-              <use href="#leaf" transform="translate(322.4 56.16) rotate(19.60) scale(0.9152)" opacity="0.9232"/>
-              <use href="#leaf" transform="translate(202.7 50.84) rotate(-14.95) scale(0.9523)" opacity="0.9568"/>
-              <use href="#leaf" transform="translate(305.3 50.84) rotate(14.95) scale(0.9523)" opacity="0.9568"/>
-              <use href="#leaf" transform="translate(219.8 47.04) rotate(-10.09) scale(0.9788)" opacity="0.9808"/>
-              <use href="#leaf" transform="translate(288.2 47.04) rotate(10.09) scale(0.9788)" opacity="0.9808"/>
-              <use href="#leaf" transform="translate(236.9 44.76) rotate(-5.09) scale(0.9947)" opacity="0.9952"/>
-              <use href="#leaf" transform="translate(271.1 44.76) rotate(5.09) scale(0.9947)" opacity="0.9952"/>
-              <use href="#file" transform="translate(254 44) rotate(0.00) scale(1)" opacity="1"/>
+              <g stroke-width="3.3">
+                <use href="#leaf" transform="translate(72 124) scale(.44)"/>
+                <use href="#leaf" transform="translate(471 116.5) scale(.44)"/>
+              </g>
+              <use href="#leaf" transform="translate(162 67.72) rotate(-24.2) scale(.71)" stroke-width="2"/>
+              <use href="#leaf" transform="translate(216 49.21) rotate(-13.3) scale(.9)" stroke-width="1.6"/>
+              <use id="summit" href="#leaf" transform="translate(270.21 42.15)" stroke-width="1.45"/>
+              <use href="#leaf" transform="translate(324 46.55) rotate(10.6) scale(.9)" stroke-width="1.6"/>
+              <use href="#leaf" transform="translate(378 62.39) rotate(21.8) scale(.71)" stroke-width="2"/>
+              <g class="flight" transform="translate(270.21 42.15)"><use href="#file"/></g>
             </svg>
             <h1>Передать текст и файлы</h1>
             <div class="actions">

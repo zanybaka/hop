@@ -54,6 +54,29 @@ main, section, aside, form, .row, .between { min-width: 0; min-height: 0; }
 #home { display: grid; grid-template-columns: minmax(0, 1fr); overflow: auto; align-items: center; justify-items: center; scrollbar-gutter: stable both-edges; }
 .start { width: min(100%, 556px); padding: 12px 6px 32px; text-align: center; margin: auto; }
 .diagram { display: block; width: 84%; height: auto; margin: 0 auto 32px; overflow: visible; }
+/* The flight and the paper trail share the two screen centers in the SVG viewBox. */
+@media (prefers-reduced-motion: no-preference) {
+  @supports (offset-path: path("M0 0L1 1")) {
+    .flight {
+      transform: none;
+      offset-path: path("M72 124 Q271.5 -36 471 116.5");
+      offset-rotate: 0deg;
+      /* Two deliveries, then settle on the central sheet. */
+      animation: transfer 1.92s linear 2.5 forwards;
+    }
+    @keyframes transfer {
+      0%, 100% { opacity: 0; }
+      5%, 95% { opacity: 1; }
+      0%, 10% { offset-distance: 0%; transform: rotate(0deg) scale(.44); animation-timing-function: ease-in; }
+      25% { offset-distance: 15%; transform: rotate(-29deg) scale(.62); }
+      38% { offset-distance: 35%; transform: rotate(-15deg) scale(.9); animation-timing-function: ease-out; }
+      50% { offset-distance: 50%; transform: rotate(0deg) scale(1); animation-timing-function: ease-in; }
+      62% { offset-distance: 65%; transform: rotate(13deg) scale(.9); }
+      75% { offset-distance: 85%; transform: rotate(27deg) scale(.62); animation-timing-function: ease-out; }
+      90%, 100% { offset-distance: 100%; transform: rotate(0deg) scale(.44); }
+    }
+  }
+}
 h1 { font-size: 44px; font-weight: 400; line-height: 1.14; letter-spacing: -.035em; text-wrap: balance; }
 .actions { margin-top: 32px; align-items: start; gap: 16px; }
 .actions > div { flex: 1; }
