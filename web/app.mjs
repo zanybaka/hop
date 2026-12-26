@@ -181,8 +181,9 @@ function showFiles(editable) {
     if (editable) {
       const remove = document.createElement('button');
       remove.type = 'button';
-      remove.className = 'button';
-      remove.append(buttonIcon('close'), 'Убрать');
+      remove.className = 'button quiet square';
+      remove.append(buttonIcon('close'));
+      remove.title = 'Убрать файл';
       remove.setAttribute('aria-label', 'Убрать файл ' + file.name);
       remove.addEventListener('click', () => {
         files.splice(index, 1);
@@ -195,6 +196,8 @@ function showFiles(editable) {
     }
     list.append(item);
   }
+  controls['drop-hint'].hidden = !editable;
+  controls['no-files'].hidden = editable;
   controls['files-empty'].hidden = selected.length !== 0;
 }
 
@@ -216,11 +219,12 @@ function showWorkspace(current, content) {
   if (current.owner && !current.direct) current.mode ??= 'read';
   controls.home.hidden = true;
   controls.workspace.hidden = false;
-  controls['new-connection'].hidden = false;
+  controls.brand.hidden = true;
+  controls['home-button'].hidden = false;
   if (!sameTransfer) selectView('text');
   controls.share.hidden = Boolean(current.revoked || (current.direct && !current.continuation));
   const editable = writable(current);
-  controls['read-only'].hidden = editable || Boolean(current.revoked);
+  controls['transfer-title'].textContent = current.revoked ? 'Доступ закрыт' : editable ? 'Передача' : 'Только чтение';
   controls['exchange-open'].hidden = !current.owner || Boolean(current.direct);
   renderMode(current.mode);
   conflictVersion = undefined;
@@ -276,7 +280,8 @@ function showHome({ preserveHash = false } = {}) {
   controls.attachments.value = '';
   controls['open-url'].value = '';
   controls.workspace.hidden = true;
-  controls['new-connection'].hidden = true;
+  controls.brand.hidden = false;
+  controls['home-button'].hidden = true;
   controls.share.hidden = true;
   controls.home.hidden = false;
   if (location.hash && !preserveHash) history.replaceState(null, '', originPage.href);
@@ -286,7 +291,6 @@ function showHome({ preserveHash = false } = {}) {
 }
 
 controls['home-button'].addEventListener('click', showHome);
-controls['new-connection'].addEventListener('click', showHome);
 
 function selectView(view) {
   controls.workspace.dataset.view = view;
@@ -296,12 +300,6 @@ function selectView(view) {
 
 controls['view-text'].addEventListener('click', () => selectView('text'));
 controls['view-files'].addEventListener('click', () => selectView('files'));
-const deviceType = /iPhone|iPad|Android/i.test(navigator.userAgent) ? 'Телефон или планшет'
-  : /Windows/i.test(navigator.userAgent) ? 'Компьютер Windows'
-  : /Macintosh/i.test(navigator.userAgent) ? 'Mac' : '';
-if (deviceType) controls['device-name'].textContent = deviceType;
-if (/iPhone|iPad|Android/i.test(navigator.userAgent)) controls['device-icon'].setAttribute('href', '#i-phone');
-
 
 controls.create.addEventListener('click', async () => {
   if (busy) return;
@@ -315,7 +313,7 @@ controls.create.addEventListener('click', async () => {
     remember(ownerKey(created.access.id), created.owner);
     history.replaceState(null, '', transferLink(originPage, created.access));
     showWorkspace(created, { text: '', files: [] });
-    report('Ссылка готова. Нажми «Отправить», чтобы опубликовать данные.');
+    report('Черновик только в этой вкладке.');
   } catch (error) {
     if (request === generation) reportAt('create-status', explain(error), true);
   } finally {
@@ -480,8 +478,24 @@ controls['open-url'].addEventListener('input', () => {
 });
 
 controls.attachments.addEventListener('change', event => {
-  const added = Array.from(event.target.files, blob => ({ name: blob.name, blob, local: true }));
+  addFiles(event.target.files);
   event.target.value = '';
+});
+
+const dropZone = controls['drop-zone'];
+dropZone.addEventListener('dragover', event => {
+  if (!event.dataTransfer.types.includes('Files')) return;
+  event.preventDefault();
+  event.dataTransfer.dropEffect = writable(session) ? 'copy' : 'none';
+});
+dropZone.addEventListener('drop', event => {
+  event.preventDefault();
+  addFiles(event.dataTransfer.files);
+});
+
+function addFiles(selection) {
+  if (!writable(session)) return;
+  const added = Array.from(selection, blob => ({ name: blob.name, blob, local: true }));
   if (!added.length) return;
   const next = [...files, ...added];
   const bytes = next.reduce((sum, { blob }) => sum + blob.size, 0);
@@ -491,7 +505,7 @@ controls.attachments.addEventListener('change', event => {
   ++revision;
   showFiles(true);
   reportAt('file-status');
-});
+}
 
 editor.addEventListener('input', () => { ++revision; controls['copy-text'].disabled = !editor.value; });
 
@@ -1163,7 +1177,6 @@ function renderMode(mode) {
   controls['mode-control'].hidden = !managed;
   button.disabled = !managed || !mode || busy;
   button.setAttribute('aria-checked', String(mode === 'exchange'));
-  controls['mode-label'].textContent = mode === 'exchange' ? 'Обмен' : mode === 'read' ? 'Только чтение' : 'Режим доступа';
 }
 
 function renderExchange(settings) {

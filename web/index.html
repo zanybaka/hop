@@ -14,8 +14,6 @@
   </head>
   <body>
     <svg hidden aria-hidden="true"><defs>
-<symbol id="i-laptop" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="13" rx="2"/><path d="M2 20h20l-2-4H4z"/></symbol>
-<symbol id="i-phone" viewBox="0 0 24 24"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M10 18h4"/></symbol>
 <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h15m-6-6 6 6-6 6"/></symbol>
 <symbol id="i-back" viewBox="0 0 24 24"><path d="M20 12H5m6-6-6 6 6 6"/></symbol>
 <symbol id="i-link" viewBox="0 0 24 24"><path d="m9 15 6-6m-5-3 2-2a5 5 0 0 1 7 7l-2 2M7 11l-2 2a5 5 0 0 0 7 7l2-2"/></symbol>
@@ -23,7 +21,6 @@
 <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1 1m12 12 1 1M5 19l1-1M18 6l1-1"/></symbol>
 <symbol id="i-bell" viewBox="0 0 24 24"><path d="M5 10a7 7 0 0 1 14 0c0 5 2 5 2 7H3c0-2 2-2 2-7m5 10a3 3 0 0 0 4 0"/></symbol>
 <symbol id="i-qr" viewBox="0 0 24 24"><path d="M3 3h7v7H3zm11 0h7v7h-7zM3 14h7v7H3zm11 0h3v3h4v4h-7zm7 0v1"/></symbol>
-<symbol id="i-home" viewBox="0 0 24 24"><path d="m3 10 9-7 9 7v10H3Zm7 10v-6h4v6"/></symbol>
 <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 15a8 8 0 0 1-11-11 8.1 8.1 0 1 0 11 11Z"/></symbol>
 <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
 <symbol id="i-check" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></symbol>
@@ -36,53 +33,89 @@
     </defs></svg>
     <div class="application">
       <header class="head">
-        <button type="button" id="home-button" class="brand button" aria-label="На главную"><svg class="icon" aria-hidden="true"><use href="#i-home"/></svg><span class="brand-name" aria-hidden="true">hop<span>.</span></span></button>
-        <button type="button" id="new-connection" class="button" aria-label="Устройства" title="Устройства" hidden><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg><span>Устройства</span></button>
+        <div id="brand" class="word">hop<span>.</span></div>
+        <button type="button" id="home-button" class="button quiet" aria-label="На главную" title="На главную" hidden>
+          <svg class="icon" aria-hidden="true"><use href="#i-back"/></svg><span class="word" aria-hidden="true">hop<span>.</span></span>
+        </button>
         <div class="head-actions">
-          <button class="button" type="button" id="theme" aria-pressed="false" aria-label="Тёмная тема">
+          <button class="button quiet square" type="button" id="theme" aria-pressed="false" aria-label="Тёмная тема">
             <svg class="icon" aria-hidden="true"><use href="#i-moon"/></svg>
           </button>
-          <button class="button" type="button" id="alerts-open" aria-label="Уведомления" title="Уведомления" aria-haspopup="dialog" hidden><svg class="icon" aria-hidden="true"><use href="#i-bell"/></svg></button>
+          <button class="button quiet square" type="button" id="alerts-open" aria-label="Уведомления" title="Уведомления" aria-haspopup="dialog" hidden><svg class="icon" aria-hidden="true"><use href="#i-bell"/></svg></button>
           <button class="button" type="button" id="share" aria-label="Подключить" title="Подключить" aria-expanded="false" aria-haspopup="dialog" aria-controls="share-dialog" hidden><svg class="icon" aria-hidden="true"><use href="#i-qr"/></svg><span>Подключить</span></button>
         </div>
       </header>
       <main id="main">
         <section id="home" class="home">
-          <div class="home-heading">
-            <h1>Подключить устройство</h1>
-            <p>Открой Hop на втором устройстве или покажи ему QR.</p>
-          </div>
-          <div class="radar-stage">
-            <div class="radar-rings" aria-hidden="true"><span></span><span></span><span></span><span></span></div>
-            <div class="device-origin">
-              <svg class="icon" aria-hidden="true"><use id="device-icon" href="#i-laptop"/></svg>
-              <span id="device-name">Это устройство</span>
+          <div class="start">
+            <svg class="diagram" viewBox="0 0 510 176" aria-hidden="true" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round">
+              <defs>
+                <g id="leaf" stroke="var(--accent)" stroke-width="1.5" fill="var(--bg)"><path d="M-21 -31H11L23 -19V31H-21Z"/><path d="M11 -31V-19H23"/></g>
+                <g id="file" stroke-width="1.5"><path d="M-21 -31H11L23 -19V31H-21Z" fill="var(--accent)" stroke="var(--accent)"/><path d="M11 -31V-19H23" stroke="var(--on)"/><path d="M-11 -7H12M-11 0H12M-11 7H6" stroke="var(--on)" stroke-width="2.2"/></g>
+              </defs>
+              <path d="M75 143Q254 -146 450 143" stroke="var(--accent)" stroke-width="1.7" stroke-dasharray="2 7"/>
+              <g stroke-width="2.3" fill="var(--bg)"><rect x="14" y="87" width="116" height="75" rx="6"/><path d="M3 161H141Q141 169 132 169H12Q3 169 3 161Z"/><path d="M60 161h24l-3 3H63Z" fill="currentColor"/><circle fill="currentColor" stroke="none" cx="72" cy="93" r="1.6"/>
+              <rect x="443" y="64" width="56" height="105" rx="9"/><rect x="463" y="70" width="16" height="3" rx="1.5" fill="currentColor" stroke="none"/><path d="M464 163H478"/></g>
+              <g stroke="var(--accent)" stroke-width="2"><path d="M44 127h26m-26 7h22m-22 7h26M458 99h25m-25 7h17m-17 7h22" opacity=".6"/></g>
+              <use href="#leaf" transform="translate(83 120) rotate(-41.67) scale(0.47)" opacity="0.52"/>
+              <use href="#leaf" transform="translate(425 120) rotate(41.67) scale(0.47)" opacity="0.52"/>
+              <use href="#leaf" transform="translate(100.1 105.56) rotate(-38.69) scale(0.5707)" opacity="0.6112"/>
+              <use href="#leaf" transform="translate(407.9 105.56) rotate(38.69) scale(0.5707)" opacity="0.6112"/>
+              <use href="#leaf" transform="translate(117.2 92.64) rotate(-35.45) scale(0.6608)" opacity="0.6928"/>
+              <use href="#leaf" transform="translate(390.8 92.64) rotate(35.45) scale(0.6608)" opacity="0.6928"/>
+              <use href="#leaf" transform="translate(134.3 81.24) rotate(-31.92) scale(0.7403)" opacity="0.7648"/>
+              <use href="#leaf" transform="translate(373.7 81.24) rotate(31.92) scale(0.7403)" opacity="0.7648"/>
+              <use href="#leaf" transform="translate(151.4 71.36) rotate(-28.10) scale(0.8092)" opacity="0.8272"/>
+              <use href="#leaf" transform="translate(356.6 71.36) rotate(28.10) scale(0.8092)" opacity="0.8272"/>
+              <use href="#leaf" transform="translate(168.5 63) rotate(-23.99) scale(0.8675)" opacity="0.88"/>
+              <use href="#leaf" transform="translate(339.5 63) rotate(23.99) scale(0.8675)" opacity="0.88"/>
+              <use href="#leaf" transform="translate(185.6 56.16) rotate(-19.60) scale(0.9152)" opacity="0.9232"/>
+              <use href="#leaf" transform="translate(322.4 56.16) rotate(19.60) scale(0.9152)" opacity="0.9232"/>
+              <use href="#leaf" transform="translate(202.7 50.84) rotate(-14.95) scale(0.9523)" opacity="0.9568"/>
+              <use href="#leaf" transform="translate(305.3 50.84) rotate(14.95) scale(0.9523)" opacity="0.9568"/>
+              <use href="#leaf" transform="translate(219.8 47.04) rotate(-10.09) scale(0.9788)" opacity="0.9808"/>
+              <use href="#leaf" transform="translate(288.2 47.04) rotate(10.09) scale(0.9788)" opacity="0.9808"/>
+              <use href="#leaf" transform="translate(236.9 44.76) rotate(-5.09) scale(0.9947)" opacity="0.9952"/>
+              <use href="#leaf" transform="translate(271.1 44.76) rotate(5.09) scale(0.9947)" opacity="0.9952"/>
+              <use href="#file" transform="translate(254 44) rotate(0.00) scale(1)" opacity="1"/>
+            </svg>
+            <h1>Передать текст и файлы</h1>
+            <div class="actions">
+              <div>
+                <button type="button" id="create" class="button primary" aria-describedby="later create-status"><svg class="icon" aria-hidden="true"><use href="#i-link"/></svg>По ссылке</button>
+                <p id="later">Можно открыть позже</p>
+              </div>
+              <div>
+                <button type="button" id="pair-start" class="button" aria-describedby="now"><svg class="icon" aria-hidden="true"><use href="#i-qr"/></svg>QR и код</button>
+                <p id="now">Для обмена сейчас</p>
+              </div>
             </div>
-          </div>
-          <div class="start-actions">
-            <button type="button" id="create" class="button primary" aria-describedby="create-status"><svg class="icon" aria-hidden="true"><use href="#i-link"/></svg>Передать по ссылке</button>
-            <button type="button" id="pair-start" class="button"><svg class="icon" aria-hidden="true"><use href="#i-qr"/></svg>QR и код</button>
+            <p id="create-status" class="action-status" role="status"></p>
             <form id="open-form">
-              <label for="open-url">Открыть передачу</label>
+              <label for="open-url">Получить текст и файлы</label>
               <div class="joined" data-focus-group>
-                <input id="open-url" type="text" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="Короткий код или ссылка" aria-describedby="open-status">
-                <button class="button" type="submit" aria-label="Открыть передачу"><svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></button>
+                <input id="open-url" type="text" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="Код из 8 символов или ссылка" aria-describedby="open-status">
+                <button class="button" type="submit" aria-label="Открыть передачу"><span>Открыть</span><svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></button>
               </div>
               <p id="open-status" class="action-status" role="status"></p>
             </form>
-            <p id="create-status" class="action-status" role="status"></p>
           </div>
         </section>
         <section id="workspace" class="workspace" hidden>
-          <div class="summary">
-            <h1 id="transfer-title">Передача</h1>
-            <span id="read-only" hidden>Только чтение</span>
-            <time id="expires" hidden></time>
-            <div id="mode-control" hidden>
-              <button type="button" class="button" id="exchange-mode" role="switch" aria-checked="false" aria-label="Разрешить получателям отправлять" aria-describedby="mode-status" disabled><svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="6"/><circle class="switch-thumb" cx="8" cy="12" r="2.5"/></svg><span id="mode-label">Только чтение</span></button>
-              <p id="mode-status" class="action-status" role="status"></p>
+          <div class="summary between">
+            <div class="row">
+              <h1 id="transfer-title">Передача</h1>
+              <time id="expires" hidden></time>
             </div>
-            <button type="button" class="button" id="exchange-open" aria-label="Участники" title="Участники" hidden><svg class="icon" aria-hidden="true"><use href="#i-participants"/></svg><span>Участники</span></button>
+            <div class="row">
+              <div id="mode-control" hidden>
+                <button type="button" class="button quiet" id="exchange-mode" role="switch" aria-checked="false" aria-describedby="mode-status" disabled>
+                  <span class="track" aria-hidden="true"></span>Разрешить ответы
+                </button>
+                <p id="mode-status" class="action-status" role="status"></p>
+              </div>
+              <button type="button" class="button quiet" id="exchange-open" aria-label="Участники" title="Участники" hidden><svg class="icon" aria-hidden="true"><use href="#i-participants"/></svg><span>Участники</span></button>
+            </div>
           </div>
           <div class="mobile-views" aria-label="Содержимое">
             <button class="button quiet" type="button" id="view-text" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#i-text"/></svg>Текст</button>
@@ -90,26 +123,34 @@
           </div>
           <div class="work-grid">
             <div class="text-area">
-              <label class="section-title" for="draft" id="draft-label">Текст</label>
-              <textarea id="draft" placeholder="Вставь текст" spellcheck="false" hidden></textarea>
-              <pre id="read-text" hidden></pre>
+              <div class="between">
+                <label for="draft" id="draft-label">Текст</label>
+                <button class="button quiet" type="button" id="copy-text" aria-label="Скопировать текст" title="Скопировать текст" hidden><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg><span>Скопировать</span></button>
+              </div>
+              <textarea aria-label="Текст" id="draft" placeholder="Вставь текст или добавь файл" spellcheck="false" hidden></textarea>
+              <pre id="read-text" tabindex="0" aria-label="Полученный текст" hidden></pre>
             </div>
-            <aside class="files-area" aria-labelledby="files-title">
-              <h2 class="section-title" id="files-title">Файлы</h2>
-              <label id="attach-control" class="file-control button" hidden>
-                <svg class="icon" aria-hidden="true"><use href="#i-add"/></svg>Добавить файлы
-                <input type="file" id="attachments" aria-describedby="file-status" multiple>
-              </label>
+            <aside class="files-area" id="drop-zone" aria-labelledby="files-title">
+              <div class="between">
+                <h2 id="files-title">Файлы</h2>
+                <label id="attach-control" class="file-control button" hidden>
+                  <svg class="icon" aria-hidden="true"><use href="#i-add"/></svg>Добавить
+                  <input type="file" id="attachments" aria-describedby="file-status" multiple>
+                </label>
+              </div>
               <p id="file-status" class="action-status" role="status"></p>
               <ul id="draft-files" class="files"></ul>
               <ul id="received-files" class="files" hidden></ul>
-              <p class="empty" id="files-empty">В этой передаче пока нет файлов.</p>
+              <div class="empty" id="files-empty">
+                <svg class="icon" aria-hidden="true"><use href="#i-files"/></svg><p id="drop-hint">Перетащи файлы сюда<br>До 100 МБ в сумме</p>
+                <p id="no-files" hidden>В этой передаче нет файлов.</p>
+              </div>
             </aside>
           </div>
           <dialog id="share-dialog" aria-labelledby="share-title" hidden>
             <div class="dialog-head">
               <h2 id="share-title">Открыть на устройстве</h2>
-              <button class="button" type="button" id="close-share" aria-label="Закрыть панель подключения" autofocus>
+              <button class="button quiet square" type="button" id="close-share" aria-label="Закрыть панель подключения" autofocus>
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
               </button>
             </div>
@@ -139,10 +180,7 @@
               <p id="status" class="action-status" role="status" aria-atomic="true"></p>
               <button type="button" id="show-update" class="button" hidden><svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg>Показать</button>
             </div>
-            <div class="work-buttons">
-              <button type="button" id="send" class="button primary" aria-describedby="status" hidden><svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg><span id="send-label">Отправить</span></button>
-              <button class="button" type="button" id="copy-text" aria-label="Скопировать текст" title="Скопировать текст" hidden><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg><span>Скопировать</span></button>
-            </div>
+            <button type="button" id="send" class="button primary" aria-describedby="status" hidden><span id="send-label">Отправить</span><svg class="icon" aria-hidden="true"><use href="#i-arrow"/></svg></button>
           </div>
         </section>
       </main>
@@ -190,7 +228,7 @@
     <dialog id="pair-dialog" aria-labelledby="pair-title">
       <div class="dialog-head">
         <h2 id="pair-title">Соединить устройства</h2>
-        <button class="button" type="button" id="pair-close" aria-label="Закрыть" autofocus>
+        <button class="button quiet square" type="button" id="pair-close" aria-label="Закрыть" autofocus>
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
         </button>
       </div>
@@ -200,7 +238,7 @@
           <p id="pair-status" role="status" aria-live="polite"></p>
           <div id="pair-link-group" hidden>
             <div id="pair-code-group" hidden>
-              <label for="pair-code">Введи этот код на втором устройстве</label>
+              <label for="pair-code">Короткий код</label>
               <div class="share-value">
                 <input id="pair-code" class="address" type="text" readonly>
                 <button type="button" id="pair-code-copy" class="button" aria-label="Скопировать код" title="Скопировать код"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg></button>

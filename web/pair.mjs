@@ -161,7 +161,7 @@ export function setupPairing({ onConnected, onEnvelope, onReceiving, onDownload,
       if (signal.aborted) return;
       error(current, failure?.message?.includes('(404)')
         ? 'Приглашение недоступно. Создай новое.'
-        : 'Не удалось соединить устройства. Проверь, что они в одной сети, и попробуй ещё раз.');
+        : 'Не удалось соединить устройства. Проверь подключение к интернету и попробуй ещё раз.');
     }
   }
 
@@ -179,7 +179,7 @@ export function setupPairing({ onConnected, onEnvelope, onReceiving, onDownload,
       const link = invitationLink(new URL(location.pathname, location.origin), invitation, secret);
       input.value = link;
       linkGroup.hidden = false;
-      status.textContent = 'Подключи второе устройство в этой сети.';
+      status.textContent = 'Сканируй QR или введи код на втором устройстве.';
       codeStatus.textContent = 'Готовим короткий код…';
       void showCode(current);
       void watch(current);

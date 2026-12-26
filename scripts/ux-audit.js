@@ -65,6 +65,16 @@
     }
 
   }
+  // A flexible status can shrink to a single letter between the update and send buttons.
+  const status=document.querySelector('#status');
+  if(!modal && visible(status) && visible(document.querySelector('#show-update')) && status.firstChild?.nodeType===3) {
+    for(const word of status.firstChild.data.matchAll(/[\p{L}]+/gu)){
+      const range=document.createRange();
+      range.setStart(status.firstChild,word.index);
+      range.setEnd(status.firstChild,word.index+word[0].length);
+      if(range.getClientRects().length>1){issues.push({rule:'broken-update-word',element:'status'});break;}
+    }
+  }
   const editor=document.querySelector('#editor, #draft');
   if(visible(editor) && !modal && editor.getBoundingClientRect().height<48)issues.push({rule:'editor-collapsed',height:editor.getBoundingClientRect().height});
   if(document.documentElement.scrollWidth>innerWidth || document.documentElement.scrollHeight>innerHeight+1)issues.push({rule:'document-overflow'});

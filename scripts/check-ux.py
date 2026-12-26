@@ -1,4 +1,4 @@
-"""Static UX regression checks for the current local prototype; no dependencies."""
+"""Static UX regression checks for the web client and optional local prototype; no dependencies."""
 from pathlib import Path
 from html.parser import HTMLParser
 import sys
@@ -18,6 +18,15 @@ class Audit(HTMLParser):
             self.autofocus.append(name)
 
 root=Path(__file__).resolve().parents[1]
+client=Audit()
+client.feed((root/'web/index.html').read_text())
+expected={'close-share','pair-close','exchange-close','alerts-close','incoming-close'}
+if set(client.autofocus)!=expected:
+    client.errors.append('Review initial focus in web dialogs.')
+if client.errors:
+    print('\n'.join(client.errors))
+    sys.exit(1)
+print('Web client static UX checks passed.')
 prototype=root/'research/prototype-next/app/index.html'
 if not prototype.exists():
     print('Local prototype is absent; browser UX checks remain required.');sys.exit(0)
