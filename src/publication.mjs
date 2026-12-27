@@ -104,16 +104,16 @@ export async function rotatePublication(state, content, { member, access, recove
   return { ...saved, access };
 }
 
-export async function inspectPublication(access) {
+export async function inspectPublication(access, signal) {
   if (!/^[a-f0-9]{64}$/.test(access.id ?? '')) throw new PublicationError(400);
-  const response = await checked(await fetch(api + '/records/' + access.id, { method: 'HEAD', cache: 'no-store' }));
+  const response = await checked(await fetch(api + '/records/' + access.id, { method: 'HEAD', cache: 'no-store', signal }));
   return { version: Number(response.headers.get('x-hop-version')), canWrite: false,
     uploading: response.headers.has('x-hop-uploading') };
 }
 
-export async function readPublication(access, { confirm = true, notify = false, credential } = {}) {
+export async function readPublication(access, { confirm = true, notify = false, credential, signal } = {}) {
   if (!/^[a-f0-9]{64}$/.test(access.id ?? '')) throw new PublicationError(400);
-  const response = await checked(await fetch(api + '/records/' + access.id, { cache: 'no-store' }));
+  const response = await checked(await fetch(api + '/records/' + access.id, { cache: 'no-store', signal }));
   const content = await decryptTransfer(access, await response.blob());
   const version = Number(response.headers.get('x-hop-version'));
   const contentVersion = Number(response.headers.get('x-hop-content-version') ?? version);
@@ -127,7 +127,7 @@ export async function readPublication(access, { confirm = true, notify = false, 
     try {
       const headers = tracked ? { 'x-hop-delivery': confirm ? 'active' : 'passive',
         ...(credential && { authorization: 'Bearer ' + credential }) } : {};
-      const confirmed = await fetch(api + '/receipts/' + receipt, { method: 'POST', headers });
+      const confirmed = await fetch(api + '/receipts/' + receipt, { method: 'POST', headers, signal });
       if (confirmed.ok) {
         const result = await confirmed.json();
         expiresAt = result.expiresAt;
@@ -141,12 +141,12 @@ export async function readPublication(access, { confirm = true, notify = false, 
   return { content, version, contentVersion, expiresAt, ...(download && { download }) };
 }
 
-export async function exchangeSettings(id, credential, action, payload) {
+export async function exchangeSettings(id, credential, action, payload, signal) {
   if (!/^[a-f0-9]{64}$/.test(id) || (action && !['mode', 'invite', 'one-use', 'claim', 'share', 'claim-shared', 'revoke-write', 'member-key'].includes(action))) {
     throw new PublicationError(400);
   }
   const response = await checked(await fetch(api + '/exchange/' + id + (action ? '/' + action : ''), {
-    method: action ? 'POST' : 'GET',
+    method: action ? 'POST' : 'GET', signal,
     headers: { authorization: 'Bearer ' + credential, ...(action && { 'content-type': 'application/json' }) },
     body: action ? JSON.stringify(payload) : undefined,
   }));

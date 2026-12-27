@@ -114,7 +114,7 @@ test('Apple push survives restart, authenticates the origin and carries only a p
   assert.equal(first.body.length, second.body.length);
   for (const [request, kind, title] of [[first, 'file', 'Новый файл в Hop'], [second, 'text', 'Новый текст в Hop']]) {
     assert.deepEqual(await f.client.decode(request), {
-      web_push: 8030, notification: { title, navigate: 'https://test.invalid/', tag: 'hop-push', lang: 'ru' },
+      web_push: 8030, notification: { title, navigate: 'https://test.invalid/#push-' + kind, tag: 'hop-push', lang: 'ru' },
       kind, watch: f.bind.watch,
     });
   }
@@ -238,12 +238,51 @@ test('worker always displays a safe title and focuses only the bound client', as
   for (const [kind, title] of [['text', 'Новый текст в Hop'], ['file', 'Новый файл в Hop']]) {
     await emit('push', { data: { json: () => ({ watch, kind, name: 'private.txt' }) } });
     assert.equal(notification.title, title);
-    assert.deepEqual(Object.keys(notification.data), ['watch']);
+    assert.deepEqual(Object.keys(notification.data), ['watch', 'file']);
+    assert.equal(notification.data.file, kind === 'file');
     assert.ok(!JSON.stringify(notification).includes('private.txt'));
     await emit('notificationclick', { notification });
   }
   await emit('push', { data: { json() { throw Error(); } } });
   assert.equal(notification.title, 'Обновление в Hop');
   await emit('notificationclick', { notification });
-  assert.deepEqual(messages, ['focus', watch, 'focus', watch, scope]);
+  assert.deepEqual(messages, ['focus', watch, 'focus', watch, scope + '#push-text']);
+});
+
+test('only an opted-in installed Apple app restores live access and evicts expired or denied access', async t => {
+  const { lastTransfer } = await import('../web/push.mjs');
+  const storage = new Map();
+  const env = {
+    navigator: { userAgent: 'iPhone', standalone: true, serviceWorker: {} },
+    Notification: { permission: 'granted' }, window: { PushManager: class {} },
+    localStorage: { getItem: key => storage.get(key) ?? null, removeItem: key => storage.delete(key) },
+    matchMedia: () => ({ matches: false }),
+  };
+  for (const [key, value] of Object.entries(env)) {
+    const original = Object.getOwnPropertyDescriptor(globalThis, key);
+    Object.defineProperty(globalThis, key, { configurable: true, value });
+    t.after(() => {
+      if (original) Object.defineProperty(globalThis, key, original);
+      else delete globalThis[key];
+    });
+  }
+  const access = newTransfer();
+  const save = expiresAt => storage.set('hop.push.last', JSON.stringify({ ...access, expiresAt }));
+  save(Date.now() + 60000);
+  assert.equal(lastTransfer(), undefined);
+  assert.equal(storage.has('hop.push.last'), false);
+  storage.set('hop.system', 'true');
+  save(Date.now() + 60000);
+  env.navigator.standalone = false;
+  assert.equal(lastTransfer(), undefined);
+  env.navigator.standalone = true;
+  const restored = lastTransfer();
+  assert.ok(restored?.id === access.id && restored.secret === access.secret);
+  save(Date.now() - 1);
+  assert.equal(lastTransfer(), undefined);
+  assert.equal(storage.has('hop.push.last'), false);
+  save(Date.now() + 60000);
+  env.Notification.permission = 'denied';
+  assert.equal(lastTransfer(), undefined);
+  assert.equal(storage.has('hop.push.last'), false);
 });

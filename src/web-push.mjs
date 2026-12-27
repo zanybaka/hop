@@ -72,7 +72,9 @@ export function applePush(directory, origin, request = fetch) {
       const title = kind === 'file' ? 'Новый файл в Hop'
         : kind === 'text' ? 'Новый текст в Hop' : 'Обновление в Hop';
       const message = {
-        web_push: 8030, notification: { title, navigate: origin + '/', tag: 'hop-push', lang: 'ru' },
+        web_push: 8030, notification: {
+          title, navigate: origin + (kind === 'file' ? '/#push-file' : '/#push-text'), tag: 'hop-push', lang: 'ru',
+        },
         kind, watch: subscription.watch,
       };
       const response = await request(subscription.endpoint, {

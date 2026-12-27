@@ -24,7 +24,10 @@ self.addEventListener('notificationclick', event => {
       if (client) {
         await client.focus();
         client.postMessage({ push: binding.watch });
-      } else await self.clients.openWindow(self.registration.scope);
+      } else {
+        const view = note.data?.file ? '#push-file' : '#push-text';
+        await self.clients.openWindow(self.registration.scope + view);
+      }
       return;
     }
     const client = await self.clients.get(note.data.client);
@@ -54,6 +57,7 @@ self.addEventListener('push', event => {
     : message?.kind === 'text' ? 'Новый текст в Hop' : 'Обновление в Hop';
   const watch = message?.watch;
   event.waitUntil(self.registration.showNotification(title, {
-    tag: 'hop-push', data: { watch }, body: 'Открой Hop, чтобы посмотреть обновление.',
+    tag: 'hop-push', data: { watch, file: message?.kind === 'file' },
+    body: 'Открой Hop, чтобы посмотреть обновление.',
   }));
 });

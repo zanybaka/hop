@@ -7,6 +7,30 @@ export function usesApplePush() {
     'serviceWorker' in navigator && 'PushManager' in window;
 }
 
+// Only this installed app can resume the last saved publication. Never pass
+// the reading secret to the worker or include it in a subscription request.
+const last = 'hop.push.last';
+function rememberTransfer(target) {
+  try {
+    if (!target?.access || !(target.expiresAt > Date.now())) localStorage.removeItem(last);
+    else {
+      const { id, secret } = target.access;
+      localStorage.setItem(last, JSON.stringify({ id, secret, expiresAt: target.expiresAt }));
+    }
+  } catch { /* Without device storage, opening by code remains available. */ }
+}
+
+export function lastTransfer() {
+  if (!usesApplePush()) return;
+  try {
+    const saved = JSON.parse(localStorage.getItem(last));
+    if (Notification.permission === 'granted' && localStorage.getItem('hop.system') === 'true' &&
+        saved?.expiresAt > Date.now() && /^[a-f0-9]{64}$/.test(saved.id) &&
+        /^[a-f0-9]{64}$/.test(saved.secret)) return { id: saved.id, secret: saved.secret };
+  } catch { /* Discard malformed state. */ }
+  rememberTransfer(null);
+}
+
 async function post(path, body, credential) {
   const response = await fetch('./api/v1/push/' + path, {
     method: 'POST', keepalive: path !== 'subscribe', signal: AbortSignal.timeout(10000),
@@ -69,6 +93,7 @@ export function setupPush(changed) {
   }
 
   function detach() {
+    rememberTransfer(null);
     attempt = undefined;
     const previous = active;
     active = undefined;
@@ -111,6 +136,7 @@ export function setupPush(changed) {
         return;
       }
       active = binding;
+      rememberTransfer(target);
       bindWorker();
       if (document.hidden !== background) visibility();
     } catch (error) {
@@ -151,8 +177,13 @@ export function setupPush(changed) {
     get error() { return errorMessage; },
     matches(watch) { return active && active.watch === watch; },
     transfer(next, enabled) {
+      if (!next) rememberTransfer(null);
       if (target?.locator === next?.locator && target?.credential === next?.credential &&
-          target?.pair === next?.pair) return;
+          target?.pair === next?.pair) {
+        if (active && target?.expiresAt !== next?.expiresAt) rememberTransfer(next);
+        target = next;
+        return;
+      }
       detach();
       target = next;
       errorMessage = '';

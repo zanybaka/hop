@@ -11,7 +11,7 @@ import { createEditorState, editDraft, prepareSend, receiveVersion } from './src
 import { PeerWriteDenied } from './src/local-channel.mjs';
 import { qrImage } from './qr.mjs';
 import { attachment, bindDownloads, changes, setupUpdates } from './updates.mjs';
-import { wakePair } from './push.mjs';
+import { lastTransfer, wakePair } from './push.mjs';
 import { setupPairing } from './pair.mjs';
 
 const controls = Object.fromEntries(Array.from(document.querySelectorAll('[id]'), node => [node.id, node]));
@@ -39,7 +39,7 @@ const groupFor = current => current.stableId ?? current.access.id;
 const groupKey = locator => 'hop.group.' + locator;
 const rotationKey = (group, owner) => 'hop.rotation.' + (owner ? 'owner.' : 'writer.') + group;
 const enrolling = new Map();
-let refreshBusy = false;
+let polling;
 let conflictVersion;
 let revocation;
 const compose = () => ({ text: editor.value, files: Array.from(files) });
@@ -162,6 +162,12 @@ document.addEventListener('visibilitychange', () => {
 });
 
 function showExpiry() {
+  if (session) {
+    updates.transfer(session.revoked || session.expired || session.expiresAt <= Date.now() ? null : session.direct
+      ? { pair: true, credential: session.pairToken }
+      : { locator: session.access.id, credential: session.owner ?? session.writer,
+        access: session.access, expiresAt: session.expiresAt });
+  }
   const time = controls.expires;
   if (!session?.expiresAt) {
     time.hidden = true;
@@ -230,9 +236,6 @@ function showWorkspace(current, content) {
     reportAt('mode-status');
   }
   session = current;
-  updates.transfer(current.revoked ? null : current.direct
-    ? { pair: true, credential: current.pairToken }
-    : { locator: current.access.id, credential: current.owner ?? current.writer });
   current.content = content;
   bindDownloads(content, current.download);
   controls['alerts-open'].hidden = false;
@@ -1030,15 +1033,26 @@ function openPair(invitation) {
 
 async function refreshExchange() {
   const current = session;
-  if (busy || refreshBusy || !current || current.revoked || current.expired) return;
-  refreshBusy = true;
+  if (busy || !current || current.revoked || current.expired) return;
+  if (polling?.current === current) return polling.result;
+  polling?.controller.abort();
+  const controller = new AbortController();
+  const job = { current, controller };
+  polling = job;
+  job.result = checkExchange(current, controller.signal);
+  try { await job.result; }
+  finally { if (polling === job) polling = undefined; }
+}
+
+async function checkExchange(current, signal) {
+  const stale = () => signal.aborted || session !== current || busy;
   try {
     if (current.direct) {
       const connection = peer;
       if (!connection?.channel || connection.changingMode) return;
       const modeChange = connection.modeChange;
       const settings = await pairExchangeSettings(connection);
-      if (busy || session !== current || connection.changingMode || connection.modeChange !== modeChange) return;
+      if (stale() || connection.changingMode || connection.modeChange !== modeChange) return;
       syncPairMode(connection, settings);
       renderExchange(settings);
       return;
@@ -1047,14 +1061,15 @@ async function refreshExchange() {
     const stableId = groupFor(current);
     const credential = current.owner ?? current.writer;
     try {
-      settings = credential ? await exchangeSettings(stableId, credential) : await inspectPublication(current.access);
+      settings = credential ? await exchangeSettings(stableId, credential, undefined, undefined, signal)
+        : await inspectPublication(current.access, signal);
     }
     catch (error) {
-      if (error.status !== 403 || current.owner || session !== current) throw error;
+      if (error.status !== 403 || current.owner || stale()) throw error;
       let readOnly;
-      try { readOnly = await readPublication(current.access, { confirm: false }); }
+      try { readOnly = await readPublication(current.access, { confirm: false, signal }); }
       catch (readError) {
-        if (readError.status !== 404 || session !== current || busy) throw readError;
+        if (readError.status !== 404 || stale()) throw readError;
         const local = writable(current) ? compose() : drafts.get(current.access.id) ??
           { text: controls['read-text'].textContent, files: readFiles };
         try { localStorage.removeItem(writerKey(stableId)); } catch { /* Storage may be disabled. */ }
@@ -1062,13 +1077,13 @@ async function refreshExchange() {
         report('Владелец отключил доступ. Текст и файлы из этой вкладки можно сохранить.', true);
         return;
       }
-      if (session !== current || busy) return;
+      if (stale()) return;
       showWorkspace({ ...current, ...readOnly, writer: null, canWrite: false }, readOnly.content);
       try { localStorage.removeItem(writerKey(stableId)); } catch { /* Storage may be disabled. */ }
       report('Владелец отключил запись. Передачу ещё можно читать.');
       return;
     }
-    if (session !== current || busy) return;
+    if (stale()) return;
     if (current.writer) void rotationKeyFor(stableId, current.writer, false).catch(() => {});
     if (credential) renderExchange(settings);
     const rotated = settings.locator && settings.locator !== current.access.id;
@@ -1087,10 +1102,10 @@ async function refreshExchange() {
       const pair = localRotationKey(stableId, Boolean(current.owner));
       access = await openRotationAccess(stableId, settings.locator, settings.recovery, pair?.privateKey);
     }
-    const incoming = await readPublication(access, { confirm: false, notify: true, credential });
-    if (session !== current || busy) return;
+    const incoming = await readPublication(access, { confirm: false, notify: true, credential, signal });
+    if (stale()) return;
     const change = await changes(current.content, incoming.content);
-    if (session !== current || busy) return;
+    if (stale()) return;
     const contentMayHaveChanged = incoming.contentVersion > (current.contentVersion ?? current.version);
     const changed = contentMayHaveChanged && revision !== savedRevision && writable(current);
     const other = !settings.delivery || incoming.version !== settings.version;
@@ -1122,7 +1137,7 @@ async function refreshExchange() {
     if (changed) conflictVersion = incoming.version;
     if (contentMayHaveChanged && other) updates.receive(incoming.content, change, changed && writable(session));
   } catch (error) {
-    if (session === current && !current.direct) {
+    if (!stale() && !current.direct) {
       updates.sending(false);
       if (error.status === 404 && !current.expired) {
         current.expired = true;
@@ -1131,7 +1146,6 @@ async function refreshExchange() {
       }
     }
   }
-  finally { refreshBusy = false; }
 }
 
 function closeRevocation() {
@@ -1321,9 +1335,41 @@ controls['exchange-mode'].addEventListener('click', async () => {
     if (session === current && document.activeElement === document.body) button.focus({ preventScroll: true });
   }
 });
+// A suspended web app can retain a pending fetch indefinitely. Discard its
+// result on return, even if the browser delivers it after the new response.
+let suspended = document.hidden;
+function resumeExchange() {
+  if (document.hidden || !suspended) return;
+  suspended = false;
+  polling?.controller.abort();
+  polling = undefined;
+  void refreshExchange();
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) suspended = true;
+  else resumeExchange();
+});
+window.addEventListener('pagehide', () => { suspended = true; });
+window.addEventListener('pageshow', resumeExchange);
+window.addEventListener('focus', resumeExchange);
+window.addEventListener('online', () => { void refreshExchange(); });
 setInterval(refreshExchange, 1500);
 
-function openCurrentLocation() {
+function openCurrentLocation(start = false) {
+  if ((start && !location.hash) || location.hash === '#push-file' || location.hash === '#push-text') {
+    const view = location.hash === '#push-file' ? 'files' : 'text';
+    const saved = lastTransfer();
+    if (saved) {
+      history.replaceState(null, '', transferLink(originPage, saved));
+      const ready = session?.access.id === saved.id ? refreshExchange() : open(saved);
+      void ready.then(() => {
+        if (session?.access.id === saved.id && !session.revoked) selectView(view);
+      });
+      return;
+    }
+    if (location.hash) history.replaceState(null, '', originPage.href);
+    if (start) return;
+  }
   if (!location.hash) {
     ++generation;
     lock(false);
@@ -1346,5 +1392,5 @@ function openCurrentLocation() {
   }
 }
 
-window.addEventListener('hashchange', openCurrentLocation);
-if (location.hash) openCurrentLocation();
+window.addEventListener('hashchange', () => openCurrentLocation());
+openCurrentLocation(true);
