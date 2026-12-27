@@ -44,7 +44,7 @@ function encrypt({ auth, p256dh }, message) {
   const header = Buffer.alloc(5);
   header.writeUInt32BE(4096);
   header[4] = sender.length;
-  const data = Buffer.alloc(128);
+  const data = Buffer.alloc(512);
   const json = Buffer.from(JSON.stringify(message));
   if (json.length >= data.length) throw Error('Push message too large');
   json.copy(data);
@@ -67,6 +67,14 @@ export function applePush(directory, origin, request = fetch) {
       const exp = Math.floor(Date.now() / 1000) + 3600;
       const token = encode({ typ: 'JWT', alg: 'ES256' }) + '.' + encode({ aud, exp, sub: origin });
       const signature = sign('sha256', Buffer.from(token), { key, dsaEncoding: 'ieee-p1363' });
+      // Declarative Web Push can display this even when iOS cannot run the worker.
+      // Older workers read the same kind and watch from the top level.
+      const title = kind === 'file' ? 'Новый файл в Hop'
+        : kind === 'text' ? 'Новый текст в Hop' : 'Обновление в Hop';
+      const message = {
+        web_push: 8030, notification: { title, navigate: origin + '/', tag: 'hop-push', lang: 'ru' },
+        kind, watch: subscription.watch,
+      };
       const response = await request(subscription.endpoint, {
         method: 'POST', redirect: 'error', signal: AbortSignal.timeout(8000),
         headers: {
@@ -74,7 +82,7 @@ export function applePush(directory, origin, request = fetch) {
           'content-encoding': 'aes128gcm', 'content-type': 'application/octet-stream',
           ttl: String(ttl), urgency: 'high',
         },
-        body: encrypt(subscription, { kind, watch: subscription.watch }),
+        body: encrypt(subscription, message),
       });
       await response.body?.cancel();
       return response.status;

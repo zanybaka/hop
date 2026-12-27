@@ -9,34 +9,59 @@ export function usesApplePush() {
 
 async function post(path, body, credential) {
   const response = await fetch('./api/v1/push/' + path, {
-    method: 'POST', keepalive: true, signal: AbortSignal.timeout(10000),
+    method: 'POST', keepalive: path !== 'subscribe', signal: AbortSignal.timeout(10000),
     headers: { 'content-type': 'application/json', ...(credential && { authorization: 'Bearer ' + credential }) },
     body: JSON.stringify(body),
   });
-  if (!response.ok) throw Error('Push request failed');
+  if (!response.ok) throw Object.assign(Error('Push request failed'), { status: response.status });
 }
 
-async function prepare() {
-  const [response] = await Promise.all([
-    fetch('./api/v1/push/key', { signal: AbortSignal.timeout(10000) }),
-    navigator.serviceWorker.register('./notify-sw.js', { updateViaCache: 'none' }),
-  ]);
+async function bounded(promise) {
+  let timer;
+  const timeout = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new DOMException('Timed out', 'TimeoutError')), 15000);
+  });
+  try { return await Promise.race([promise, timeout]); }
+  finally { clearTimeout(timer); }
+}
+
+async function serverKey() {
+  const response = await fetch('./api/v1/push/key', { signal: AbortSignal.timeout(10000) });
   if (!response.ok) throw Error('Push unavailable');
   const { key } = await response.json();
-  const bytes = Uint8Array.from(atob(key.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0));
-  const registration = await navigator.serviceWorker.ready;
-  return { registration, bytes };
+  return Uint8Array.from(atob(key.replaceAll('-', '+').replaceAll('_', '/')), c => c.charCodeAt(0));
+}
+
+async function worker() {
+  const registration = await navigator.serviceWorker.register('./notify-sw.js', { updateViaCache: 'none' });
+  return registration.active ? registration : navigator.serviceWorker.ready;
+}
+
+function failure(stage, error) {
+  if (stage === 'apple') {
+    if (error.name === 'TimeoutError') return 'Служба уведомлений Apple не ответила. Смени сеть и попробуй ещё раз.';
+    if (error.name === 'NotAllowedError') return 'Проверь разрешение на уведомления для Hop в настройках iPhone или iPad.';
+    if (error.name === 'InvalidStateError') return 'Подписка устарела. Закрой Hop и запусти со значка ещё раз.';
+    return 'Не удалось получить подписку у Apple. Проверь подключение к сети и повтори попытку.';
+  }
+  if (stage === 'worker') return 'Не удалось запустить фоновую службу Hop. Закрой приложение и открой со значка.';
+  if (stage === 'key') return 'Не удалось получить ключ уведомлений Hop. Проверь интернет и повтори попытку.';
+  if (error.status === 403 || error.status === 404) return 'Проверь доступ к передаче. Открой её заново и включи уведомления.';
+  if (error.status === 429) return 'Слишком много попыток. Включи уведомления через минуту.';
+  return 'Не удалось сохранить подписку в Hop. Попробуй ещё раз. Метки в Hop работают.';
 }
 
 export function setupPush(changed) {
-  let preparation;
+  let key;
+  let registration;
   let target;
   let active;
   let attempt;
-  let failed = false;
+  let errorMessage = '';
 
   function warm() {
-    return preparation ??= prepare().catch(error => { preparation = undefined; throw error; });
+    key ??= serverKey().catch(() => { key = undefined; return null; });
+    registration ??= bounded(worker()).catch(() => { registration = undefined; return null; });
   }
 
   function state(binding, options) {
@@ -55,19 +80,28 @@ export function setupPush(changed) {
     const current = target;
     const marker = {};
     attempt = marker;
-    failed = false;
+    errorMessage = '';
+    let stage = 'key';
     changed();
     try {
-      const { registration, bytes } = await warm();
+      warm();
+      const bytes = await key;
+      if (!bytes) throw Error();
+      stage = 'worker';
+      // On recent iOS the root worker and the installed window share the subscription.
+      const direct = new URL('./', location.href).pathname === '/' && window.pushManager;
+      const manager = direct || (await registration)?.pushManager;
+      if (!manager) throw Error();
       if (attempt !== marker) return;
-      const manager = registration.pushManager;
-      const subscription = explicit
-        ? await manager.subscribe({ applicationServerKey: bytes, userVisibleOnly: true })
-        : await manager.getSubscription();
+      stage = 'apple';
+      const subscription = await bounded(explicit
+        ? manager.subscribe({ applicationServerKey: bytes, userVisibleOnly: true })
+        : manager.getSubscription());
       if (attempt !== marker || !subscription) return;
+      stage = 'save';
       const watch = crypto.randomUUID().replaceAll('-', '');
       const background = document.hidden;
-      const binding = { watch, subscription, registration };
+      const binding = { watch, subscription };
       await post('subscribe', {
         watch, subscription: subscription.toJSON(), background,
         ...(current.pair ? { pair: true } : { locator: current.locator }),
@@ -79,8 +113,8 @@ export function setupPush(changed) {
       active = binding;
       bindWorker();
       if (document.hidden !== background) visibility();
-    } catch {
-      if (attempt === marker) failed = true;
+    } catch (error) {
+      if (attempt === marker) errorMessage = failure(stage, error);
     } finally {
       if (attempt === marker) {
         attempt = undefined;
@@ -89,18 +123,19 @@ export function setupPush(changed) {
     }
   }
 
-  function bindWorker() {
-    if (active) active.registration.active?.postMessage({ bind: active.watch });
+  async function bindWorker() {
+    const ready = await registration;
+    if (active) ready?.active?.postMessage({ bind: active.watch });
   }
 
   function visibility(event) {
     const current = active;
     if (!current) return;
     const background = document.hidden || event?.type === 'pagehide';
-    void state(current, { background }).catch(() => {
+    void state(current, { background }).catch(error => {
       if (active !== current) return;
       if (background && !document.hidden) return;
-      failed = true;
+      errorMessage = failure('save', error);
       detach();
       changed();
     });
@@ -113,16 +148,16 @@ export function setupPush(changed) {
   return {
     get enabled() { return Boolean(active); },
     get busy() { return Boolean(attempt); },
-    get failed() { return failed; },
+    get error() { return errorMessage; },
     matches(watch) { return active && active.watch === watch; },
     transfer(next, enabled) {
       if (target?.locator === next?.locator && target?.credential === next?.credential &&
           target?.pair === next?.pair) return;
       detach();
       target = next;
-      failed = false;
+      errorMessage = '';
       if (target) {
-        void warm().catch(() => {});
+        warm();
         if (enabled) void connect(false);
       }
       changed();
@@ -131,8 +166,8 @@ export function setupPush(changed) {
     async disable() {
       const previous = active;
       detach();
-      failed = false;
-      if (previous) await previous.subscription.unsubscribe().catch(() => {});
+      errorMessage = '';
+      if (previous) await bounded(previous.subscription.unsubscribe()).catch(() => {});
       changed();
     },
   };

@@ -112,8 +112,12 @@ test('Apple push survives restart, authenticates the origin and carries only a p
   const verifier = await subtle.importKey('raw', b64(key), { name: 'ECDSA', namedCurve: 'P-256' }, false, ['verify']);
   assert.ok(await subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, verifier, b64(signature), Buffer.from(header + '.' + payload)));
   assert.equal(first.body.length, second.body.length);
-  assert.deepEqual(await f.client.decode(first), { kind: 'file', watch: f.bind.watch });
-  assert.deepEqual(await f.client.decode(second), { kind: 'text', watch: f.bind.watch });
+  for (const [request, kind, title] of [[first, 'file', 'Новый файл в Hop'], [second, 'text', 'Новый текст в Hop']]) {
+    assert.deepEqual(await f.client.decode(request), {
+      web_push: 8030, notification: { title, navigate: 'https://test.invalid/', tag: 'hop-push', lang: 'ru' },
+      kind, watch: f.bind.watch,
+    });
+  }
 });
 
 test('push only for other participants, in background, after commit, until disabled or revoked', async t => {
