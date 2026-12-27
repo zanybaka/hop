@@ -1,7 +1,17 @@
+function unsupportedMessage() {
+  const ios = /iPhone|iPad/.test(navigator.userAgent) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (ios && !navigator.standalone && !matchMedia('(display-mode: standalone)').matches) {
+    return 'Во вкладке уведомления недоступны. Метки работают. В Safari открой главную Hop, выбери «Поделиться», затем «На экран „Домой“». ' +
+      'Включи «Открыть как веб-приложение», если есть такой пункт. Нажми «Добавить» и запусти Hop со значка.';
+  }
+  return 'Браузер не поддерживает уведомления. Метки в Hop работают.';
+}
+
 export function setupAlerts(controls, { remember, recall, show }) {
   const sound = controls.sound;
   const system = controls.system;
-  const supported = 'Notification' in window && typeof Notification.requestPermission === 'function';
+  const supported = typeof window.Notification?.requestPermission === 'function';
   const permission = () => supported && Notification.permission;
   let context;
   let worker;
@@ -22,9 +32,9 @@ export function setupAlerts(controls, { remember, recall, show }) {
     system.disabled = !supported || permission() === 'denied';
     sound.setAttribute('aria-checked', String(!sound.disabled && recall('hop.sound') === 'true'));
     system.setAttribute('aria-checked', String(permission() === 'granted' && recall('hop.system') === 'true'));
-    controls['alert-info'].textContent = !supported ? 'Браузер не поддерживает уведомления. Метки в Hop работают.'
+    controls['alert-info'].textContent = !supported ? unsupportedMessage()
       : permission() === 'denied' ? 'Уведомления заблокированы в настройках браузера. Метки в Hop работают.'
-      : 'Оставь вкладку открытой. Когда Hop в фоне, уведомление покажет имя файла или сообщит о новом тексте.';
+      : 'Оставь Hop открытым. В уведомлении может появиться имя файла. Если браузер приостановит Hop, ты увидишь изменения после возврата.';
   }
 
   function unlock() {
