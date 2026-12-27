@@ -38,6 +38,45 @@ test('explicit pair approval gates offer and answer at the HTTP boundary', async
   }
 });
 
+test('only a departing page notifies the other side, once, even during teardown', async t => {
+  const { watchRelayExit } = await import('../src/pairing-client.mjs');
+  const { createPairing } = await import('../src/pairing.mjs');
+  const pairing = createPairing();
+  const { invitation, owner } = pairing.offer();
+  const { recipient } = pairing.join(invitation);
+  pairing.decide(owner, 'approved');
+  let requests = 0;
+  t.mock.method(globalThis, 'fetch', async (path, request) => {
+    assert.equal(path, '/api/v1/pairing/leave');
+    assert.equal(request.method, 'POST');
+    assert.equal(request.keepalive, true);
+    pairing.markLeft(request.headers.authorization.slice('Bearer '.length));
+    ++requests;
+    return new Response();
+  });
+  const page = new EventTarget();
+  const hide = persisted => page.dispatchEvent(Object.assign(new Event('pagehide'), { persisted }));
+  for (const [leaving, remaining] of [[owner, recipient], [recipient, owner]]) {
+    const controller = new AbortController();
+    const leave = watchRelayExit(leaving, controller.signal, page);
+    page.dispatchEvent(new Event('visibilitychange'));
+    hide(true);
+    assert.equal(pairing.takeRelay(remaining).closed, false);
+    const before = requests;
+    hide(false);
+    assert.equal(pairing.takeRelay(remaining).closed, true);
+    hide(false);
+    controller.abort();
+    await leave();
+    assert.equal(requests, before + 1);
+  }
+  const cancelled = new AbortController();
+  watchRelayExit(owner, cancelled.signal, page);
+  cancelled.abort();
+  hide(false);
+  assert.equal(requests, 2);
+});
+
 test('pairing link retains the signal key and authenticates invitation and role', async () => {
   const { randomBytes } = await import('node:crypto');
   const { invitationLink, parseInvitationLink, signalCodec } = await import('../src/pairing-client.mjs');

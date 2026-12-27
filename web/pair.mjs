@@ -1,4 +1,5 @@
-import { offerPair, joinPair, decidePair, cancelPair, pairStatus, invitationLink, pairSignals, writeRelay, readRelay, reportDownload, leaveRelay } from './src/pairing-client.mjs';
+// ADR 008. QR and code share the same one-use invitation and owner decision.
+import { offerPair, joinPair, decidePair, cancelPair, pairStatus, invitationLink, pairSignals, writeRelay, readRelay, reportDownload, watchRelayExit } from './src/pairing-client.mjs';
 import { connectLocal } from './src/local-channel.mjs';
 import { registerPairCode } from './src/short-code.mjs';
 import { qrImage } from './qr.mjs';
@@ -131,7 +132,7 @@ export function setupPairing({ onConnected, onEnvelope, onReceiving, onDownload,
         writeRelay: bytes => writeRelay(current.token, bytes, signal),
         readRelay: () => readRelay(current.token, signal, clock => onDownload(info, clock)),
         onReceiving: (active, hasFiles) => onReceiving(info, active, hasFiles),
-        leaveRelay: () => leaveRelay(current.token),
+        leaveRelay: watchRelayExit(current.token, signal),
         async onMessage(blob) {
           await ready;
           signal.throwIfAborted();
@@ -149,6 +150,8 @@ export function setupPairing({ onConnected, onEnvelope, onReceiving, onDownload,
         if (channelClosed) throw Error('Pair channel closed during setup');
         current.connected = true;
         dialog.close();
+        // WebKit can leave the hidden close button focused after close().
+        if (dialog.contains(document.activeElement)) document.activeElement.blur();
         await onConnected({ ...info, channel, continuation });
       } catch (failure) {
         channel.close();

@@ -54,8 +54,22 @@ export async function readRelay(capability, signal, onDownload) {
 
 export function leaveRelay(capability) {
   return fetch(route + 'leave', {
-    method: 'POST', headers: { authorization: 'Bearer ' + capability },
+    method: 'POST', keepalive: true, headers: { authorization: 'Bearer ' + capability },
   }).then(response => { if (!response.ok) throw Error(`Pairing request failed (${response.status})`); });
+}
+
+export function watchRelayExit(capability, signal, page = window) {
+  let request;
+  function leave() {
+    page.removeEventListener('pagehide', onHide);
+    return request ??= leaveRelay(capability);
+  }
+  function onHide(event) {
+    // A cached page can resume this pair. Only a final exit should end it.
+    if (!event.persisted) void leave().catch(() => {});
+  }
+  page.addEventListener('pagehide', onHide, { signal });
+  return leave;
 }
 
 export function invitationLink(page, invitation, secret) {
