@@ -57,10 +57,10 @@ export function createAdmission({
   }
   const secret = randomBytes(32);
   const buckets = Array.from({ length: bucketCount }, () => ({
-    window: -1, reserveCreates: 0, pairCreates: 0, reservedBytes: 0, reserveCount: 0, pairLive: 0,
+    window: -1, reserveCreates: 0, pairCreates: 0, pushCreates: 0, reservedBytes: 0, reserveCount: 0, pairLive: 0,
   }));
   const global = {
-    window: -1, reserveCreates: 0, pairCreates: 0, reserveCount: 0, pairLive: 0,
+    window: -1, reserveCreates: 0, pairCreates: 0, pushCreates: 0, reserveCount: 0, pairLive: 0,
   };
   const holds = new Map();
   const byToken = new Map();
@@ -109,12 +109,14 @@ export function createAdmission({
       global.window = window;
       global.reserveCreates = 0;
       global.pairCreates = 0;
+      global.pushCreates = 0;
     }
     for (const bucket of buckets) {
       if (bucket.window === window) continue;
       bucket.window = window;
       bucket.reserveCreates = 0;
       bucket.pairCreates = 0;
+      bucket.pushCreates = 0;
     }
     for (const [id, hold] of holds) if (hold.deadline <= time) releaseReserveHold(id);
     for (const [id, hold] of pairHolds) if (hold.deadline <= time) releasePairHold(id);
@@ -181,6 +183,15 @@ export function createAdmission({
     releaseReserve(token) {
       const id = byToken.get(token);
       if (id !== undefined) releaseReserveHold(id);
+    },
+    claimPush(address) {
+      const time = sweep();
+      const bucket = buckets[indexFor(address)];
+      if (bucket.pushCreates >= 30 || global.pushCreates >= 300) {
+        throw new AdmissionError('limited', secondsUntil(time, windowEnd(time)));
+      }
+      bucket.pushCreates++;
+      global.pushCreates++;
     },
     claimPair,
     commitPair(id, expiresAt) {

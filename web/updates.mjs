@@ -68,13 +68,13 @@ function dialog(controls, name, opener) {
   return panel;
 }
 
-export function setupUpdates(c, { selectView, copy, report, remember, recall }) {
+export function setupUpdates(c, { selectView, copy, report, remember, recall, refresh }) {
   const title = document.title;
   const unseen = new Map();
   const previewUrls = [];
   const button = c['show-update'];
   const preview = dialog(c, 'incoming', button);
-  const alerts = setupAlerts(c, { remember, recall, show });
+  const alerts = setupAlerts(c, { remember, recall, show, refresh });
   const preferences = dialog(c, 'alerts', c['alerts-open']);
   const background = () => document.hidden || !document.hasFocus();
   const mobile = matchMedia('(max-width: 730px)');
@@ -196,7 +196,7 @@ export function setupUpdates(c, { selectView, copy, report, remember, recall }) 
   }
 
   return {
-    reset, sync, receive, sending, delivered,
+    reset, sync, receive, sending, delivered, transfer: alerts.transfer,
     startSend() { sent = undefined; },
     sent() { reset(); sent = 'sent'; },
   };

@@ -11,6 +11,7 @@ import { createEditorState, editDraft, prepareSend, receiveVersion } from './src
 import { PeerWriteDenied } from './src/local-channel.mjs';
 import { qrImage } from './qr.mjs';
 import { attachment, bindDownloads, changes, setupUpdates } from './updates.mjs';
+import { wakePair } from './push.mjs';
 import { setupPairing } from './pair.mjs';
 
 const controls = Object.fromEntries(Array.from(document.querySelectorAll('[id]'), node => [node.id, node]));
@@ -43,7 +44,7 @@ let conflictVersion;
 let revocation;
 const compose = () => ({ text: editor.value, files: Array.from(files) });
 
-const updates = setupUpdates(controls, { selectView, copy, report, remember, recall });
+const updates = setupUpdates(controls, { selectView, copy, report, remember, recall, refresh: refreshExchange });
 
 function remember(key, value) {
   try { localStorage.setItem(key, value); } catch { /* Storage may be disabled. */ }
@@ -229,6 +230,9 @@ function showWorkspace(current, content) {
     reportAt('mode-status');
   }
   session = current;
+  updates.transfer(current.revoked ? null : current.direct
+    ? { pair: true, credential: current.pairToken }
+    : { locator: current.access.id, credential: current.owner ?? current.writer });
   current.content = content;
   bindDownloads(content, current.download);
   controls['alerts-open'].hidden = false;
@@ -287,6 +291,7 @@ function showHome({ preserveHash = false } = {}) {
   if (exchangeDialog.open) exchangeDialog.close();
   clearDownloads();
   updates.reset();
+  updates.transfer(null);
   controls['alerts-open'].hidden = true;
   session = undefined;
   files = [];
@@ -545,7 +550,9 @@ controls.send.addEventListener('click', async () => {
   report('Отправляем…');
   try {
     const content = compose();
-    const result = await publishPublication({ ...session, track: true, owner: session.owner ?? session.writer }, content);
+    const notice = await noticeKind(session.content, content);
+    if (request !== generation) return;
+    const result = await publishPublication({ ...session, notice, track: true, owner: session.owner ?? session.writer }, content);
     if (request !== generation) return;
     session = { ...session, ...result, content, contentVersion: result.contentVersion ?? result.version, download: null };
     updates.sent();
@@ -742,13 +749,13 @@ function closeShare(restore = true) {
 }
 
 const pairing = setupPairing({
-  onConnected({ channel, role, access, continuation: recovery }) {
+  onConnected({ channel, role, access, continuation: recovery, pairToken }) {
     const empty = { text: '', files: [] };
     const { access: continuation, writer } = recovery;
     const current = { channel, role, access, continuation, writer, state: createEditorState(0, empty),
       latest: null, order: { clock: 0, role }, checkpointVersion: 1 };
     peer = current;
-    showWorkspace({ direct: true, pairOwner: role === 'owner', access, continuation,
+    showWorkspace({ direct: true, pairToken, pairOwner: role === 'owner', access, continuation,
       writer: role === 'recipient' ? writer : null, canWrite: false }, empty);
     history.replaceState(null, '', transferLink(originPage, continuation));
     current.preparation = role === 'owner'
@@ -903,6 +910,13 @@ async function saveAfterDisconnect(current) {
   }
 }
 
+async function noticeKind(previous, content) {
+  const change = await changes(previous, content);
+  if (change.files.length) return 'file';
+  if (change.text && content.text) return 'text';
+  return change.removed || change.text ? 'update' : 'none';
+}
+
 async function sendToPeer() {
   const current = peer;
   if (!current) return;
@@ -947,6 +961,7 @@ async function sendToPeer() {
     const order = { clock: current.order.clock + 1, role: current.role };
     const pending = { order, fallback: null };
     current.pending = pending;
+    const notice = await noticeKind(current.latest ?? session.content, content);
     const blob = await sealRevision(current.access, order, content);
     if (peer !== current || !current.channel) throw Error('Pair is closed');
     if (current.state.version !== version) {
@@ -965,6 +980,7 @@ async function sendToPeer() {
       report('Пришла новая версия. Проверь черновик перед отправкой.');
       return;
     }
+    wakePair(session.pairToken, notice);
     await current.channel.send(blob, () => {
       if (peer === current && current.state.version === version) report('Отправлено.');
     });
@@ -1110,6 +1126,7 @@ async function refreshExchange() {
       updates.sending(false);
       if (error.status === 404 && !current.expired) {
         current.expired = true;
+        updates.transfer(null);
         report('Ссылка больше не действует. Данные в этой вкладке можно сохранить.', true);
       }
     }

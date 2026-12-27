@@ -16,7 +16,7 @@ export class PairingError extends Error {
   }
 }
 
-export function createPairing({ now = Date.now, offerLifetime = 300_000, maxOffers = 1024 } = {}) {
+export function createPairing({ now = Date.now, offerLifetime = 300_000, maxOffers = 1024, onLeave } = {}) {
   if (typeof now !== 'function' || !Number.isSafeInteger(offerLifetime) || offerLifetime < 1 ||
       !Number.isSafeInteger(maxOffers) || maxOffers < 1) throw new PairingError('invalid');
 
@@ -110,6 +110,17 @@ export function createPairing({ now = Date.now, offerLifetime = 300_000, maxOffe
       return codes.get(code);
     },
     status(token) { return snapshot(lookup(token)); },
+    pushTarget(token, wake = false) {
+      const { entry, role } = approved(token);
+      if (entry.leftOwner || entry.leftRecipient) throw new PairingError('missing');
+      if (wake) {
+        const time = now();
+        const key = role + 'LastWake';
+        if (time - (entry[key] ?? -Infinity) < 1000) throw new PairingError('limited');
+        entry[key] = time;
+      }
+      return { id: 'pair:' + entry.invitation, fingerprint: entry[role], deadline: entry.expiresAt };
+    },
     decide(owner, state) {
       if (state !== 'approved' && state !== 'declined') throw new PairingError('invalid');
       const entry = owned(owner);
@@ -162,6 +173,7 @@ export function createPairing({ now = Date.now, offerLifetime = 300_000, maxOffe
     markLeft(token) {
       const { entry, role } = approved(token);
       entry[role === 'owner' ? 'leftOwner' : 'leftRecipient'] = true;
+      onLeave?.('pair:' + entry.invitation);
       return {};
     },
     takeRelay(token, { peek = false } = {}) {

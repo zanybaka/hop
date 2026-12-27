@@ -5,6 +5,7 @@ import { once } from 'node:events';
 import { pathToFileURL } from 'node:url';
 import { pipeline } from 'node:stream/promises';
 import { openStorage, StorageError, MAX_ENVELOPE_BYTES } from './storage.mjs';
+import { openPushStore } from './push-store.mjs';
 import { createPairing, PairingError } from './pairing.mjs';
 import { CodeError, openCodeStore } from './short-code-store.mjs';
 import { AdmissionError, clientAddress, createAdmission } from './admission.mjs';
@@ -15,6 +16,7 @@ const STATIC = new Map([
   ['/style.css', ['../web/style.css', 'text/css']],
   ['/app.mjs', ['../web/app.mjs', 'text/javascript']],
   ['/updates.mjs', ['../web/updates.mjs', 'text/javascript']],
+  ['/push.mjs', ['../web/push.mjs', 'text/javascript']],
   ['/alerts.mjs', ['../web/alerts.mjs', 'text/javascript']],
   ['/notify-sw.js', ['../web/notify-sw.js', 'text/javascript']],
   ['/manifest.webmanifest', ['../web/manifest.webmanifest', 'application/manifest+json']],
@@ -42,7 +44,7 @@ async function jsonBody(req, limit = 4096) {
 
 export async function startServer(directory, {
   host = '127.0.0.1', port = 0, codeLimits, basePath = '', publicOrigin, trustLoopbackProxy = false,
-  admissionLimits, offerLifetime = 300_000, maxOffers = 1024, ...storageOptions
+  pushRequest, admissionLimits, offerLifetime = 300_000, maxOffers = 1024, ...storageOptions
 } = {}) {
   if (!/^(?:\/[a-zA-Z0-9_-]+)*$/.test(basePath)) throw new Error('Invalid base path');
   if (trustLoopbackProxy && host !== '127.0.0.1' && host !== '::1') throw new Error('Trusted proxy requires loopback');
@@ -50,24 +52,34 @@ export async function startServer(directory, {
     const url = new URL(publicOrigin);
     if (url.origin !== publicOrigin || !['http:', 'https:'].includes(url.protocol)) throw new Error('Invalid public origin');
   }
-  const storage = await openStorage(directory, { bufferedUploads: trustLoopbackProxy, ...storageOptions });
+  let push;
+  const storage = await openStorage(directory, {
+    bufferedUploads: trustLoopbackProxy, ...storageOptions,
+    onPublication: (id, sender, kind) => push?.notify(id, sender, kind),
+  });
   let codes;
   try { codes = openCodeStore(directory, storage.codeRecord, { ...codeLimits, now: storageOptions.now }); }
   catch (error) { await storage.close(); throw error; }
   let pairing;
   let admission;
   try {
-    pairing = createPairing({ now: storageOptions.now, offerLifetime, maxOffers });
+    push = openPushStore(directory, {
+      now: storageOptions.now, origin: publicOrigin ?? 'https://localhost',
+      access: storage.pushAccess, request: pushRequest,
+    });
+    pairing = createPairing({ now: storageOptions.now, offerLifetime, maxOffers, onLeave: push.forget });
     admission = createAdmission({
       now: storageOptions.now, lease: storageOptions.lease ?? 30_000, offerLifetime, ...admissionLimits,
     });
   } catch (error) {
+    push?.close();
     codes.close();
     await storage.close();
     throw error;
   }
   const codeCleanup = setInterval(() => {
     try { codes.sweep(); } catch { /* Retry on the next cleanup or request. */ }
+    try { push.sweep(); } catch { /* Retry during the next sweep. */ }
     try { admission.sweep(); } catch { /* Retry on the next cleanup or request. */ }
   }, storageOptions.sweepInterval ?? 30_000);
   codeCleanup.unref();
@@ -109,6 +121,30 @@ export async function startServer(directory, {
         return;
       }
       const bearer = /^Bearer ([a-f0-9]{64})$/.exec(req.headers.authorization ?? '')?.[1];
+      if (method === 'GET' && path === '/api/v1/push/key') return json(200, { key: push.publicKey });
+      if (method === 'POST' && ['/api/v1/push/subscribe', '/api/v1/push/state', '/api/v1/push/wake'].includes(path)) {
+        if (req.headers.origin !== (publicOrigin ?? 'http://' + req.headers.host) ||
+            !/^application\/json(?:\s*;|$)/i.test(req.headers['content-type'] ?? '')) {
+          return json(403, { error: 'forbidden' });
+        }
+        const body = await jsonBody(req);
+        if (!body || typeof body !== 'object') throw new StorageError('invalid');
+        if (path.endsWith('/state')) push.state(body);
+        else if (path.endsWith('/wake')) {
+          if (!bearer) throw new StorageError('forbidden');
+          const target = pairing.pushTarget(bearer, true);
+          push.notify(target.id, target.fingerprint, body.kind);
+        } else {
+          const address = clientAddress(req, trustLoopbackProxy);
+          if (!address) throw new StorageError('forbidden');
+          admission.claimPush(address);
+          const fingerprint = bearer && createHash('sha256').update(bearer).digest('hex');
+          const target = body.pair ? pairing.pushTarget(bearer) : storage.pushAccess(body.locator, fingerprint);
+          if (!target) throw new StorageError('forbidden');
+          push.subscribe(body, target);
+        }
+        return json(200, {});
+      }
       if (method === 'GET' && path === '/api/v1/short-code/keys') return json(200, codes.configs());
       if (method === 'POST' && path === '/api/v1/short-code/evaluate') {
         if (req.headers['sec-fetch-site'] === 'cross-site' ||
@@ -160,7 +196,7 @@ export async function startServer(directory, {
         let created;
         try {
           const { id, locator, rotation, version, bytes, hasFiles, protected: guarded, lifetime } = body;
-          created = storage.reserve({ id, locator, rotation, version, bytes, ownerHash, hasFiles, track: body.track === true, protected: guarded, lifetime });
+          created = storage.reserve({ id, locator, rotation, version, bytes, ownerHash, hasFiles, track: body.track === true, notice: body.notice, protected: guarded, lifetime });
         } catch (error) {
           admission.cancelReserve(hold);
           throw error;
@@ -288,6 +324,7 @@ export async function startServer(directory, {
     await once(server, 'listening');
   } catch (error) {
     clearInterval(codeCleanup);
+    push?.close();
     codes.close();
     await storage.close();
     throw error;
@@ -301,6 +338,7 @@ export async function startServer(directory, {
       server.closeAllConnections();
       await closed;
       await Promise.allSettled(handlers);
+      push.close();
       codes.close();
       await storage.close();
     },

@@ -94,7 +94,7 @@ export async function saveCheckpoint(access, content) {
 }
 
 export function publishPublication(state, content) {
-  return send(state, content, state.track ? { track: true } : {});
+  return send(state, content, state.track ? { track: true, notice: state.notice } : {});
 }
 
 export async function rotatePublication(state, content, { member, access, recovery }) {

@@ -150,7 +150,7 @@ export function setupPairing({ onConnected, onEnvelope, onReceiving, onDownload,
         if (channelClosed) throw Error('Pair channel closed during setup');
         current.connected = true;
         dialog.close();
-        await onConnected({ ...info, channel, continuation });
+        await onConnected({ ...info, channel, continuation, pairToken: current.token });
       } catch (failure) {
         channel.close();
         throw failure;

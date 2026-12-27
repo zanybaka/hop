@@ -28,7 +28,7 @@ export class StorageError extends Error {
 
 export async function openStorage(directory, {
   capacity = 3_000_000_000, now = Date.now, lease = 30_000, diskHeadroom = 1_048_576, sweepInterval = 30_000,
-  bufferedUploads = false,
+  bufferedUploads = false, onPublication,
 } = {}) {
   if (!integer(capacity, 1, Number.MAX_SAFE_INTEGER) || !integer(lease, 1, 2_147_483_647) ||
       !integer(diskHeadroom, 0, Number.MAX_SAFE_INTEGER) || !integer(sweepInterval, 1, 2_147_483_647) ||
@@ -205,7 +205,7 @@ export async function openStorage(directory, {
     return { allocated, reserved, outstanding: reserved - reservedOnDisk };
   }
 
-  function reserve({ id, locator = id, rotation, version, bytes, ownerHash, hasFiles = false, track = false,
+  function reserve({ id, locator = id, rotation, version, bytes, ownerHash, hasFiles = false, track = false, notice,
     protected: guarded = false, lifetime = DAY } = {}) {
     if (!hexId(id) || !hexId(locator) || !hexId(ownerHash) || !integer(version, 0, Number.MAX_SAFE_INTEGER - 1) ||
         typeof hasFiles !== 'boolean' || typeof guarded !== 'boolean' || !integer(lifetime, 1, DAY)) {
@@ -240,7 +240,7 @@ export async function openStorage(directory, {
     // со скоростью 1 Мбит/с (125 байт/мс). Дальше write следит за паузами.
     const wait = bufferedUploads ? Math.max(lease, Math.ceil(bytes / 125)) : lease;
     const deadline = Math.min(timestamp + wait, expiresAt(state));
-    reservations.set(token, { id, locator, accessChange, version, bytes, ownerHash, state, deadline, track, previous: row?.blob });
+    reservations.set(token, { id, locator, accessChange, version, bytes, ownerHash, state, deadline, track, notice, previous: row?.blob });
     return { token, bytes, deadline };
   }
 
@@ -292,6 +292,9 @@ export async function openStorage(directory, {
       } else publishRecord();
       if (entry.track && !entry.accessChange) {
         deliveries.set(entry.id, { sender: entry.ownerHash, stage: 'sent', ticket: randomUUID() });
+        try {
+          onPublication?.(entry.id, entry.ownerHash, entry.notice ?? (state.hasFiles ? 'file' : 'text'));
+        } catch { /* Publication has already committed. */ }
       } else deliveries.delete(entry.id);
       const content = contentVersion(entry.id, version);
       return { version, expiresAt: expiresAt(state), ...(content !== version && { contentVersion: content }),
@@ -590,6 +593,14 @@ export async function openStorage(directory, {
   timer.unref();
   return {
     reserve, upload, openRead, confirm, download, cancel, exchange, claimWriter, claimShared,
+    pushAccess(locator, fingerprint, boundId) {
+      if (!hexId(locator)) return null;
+      // Only a previously bound member can follow a rotation, subject to current rights.
+      const row = boundId && fingerprint ? find.get(boundId) : recordAt(locator);
+      if (!row || isExpired(row, now())) return null;
+      if (fingerprint && !sameOwner(row.ownerHash, fingerprint) && !rights.find(row.id, fingerprint)) return null;
+      return { id: row.id, locator, fingerprint, deadline: row.absoluteDeadline };
+    },
     codeRecord(locator, ownerHash) {
       if (!hexId(locator) || (ownerHash !== undefined && !hexId(ownerHash))) throw new StorageError('invalid');
       const row = recordAt(locator);
