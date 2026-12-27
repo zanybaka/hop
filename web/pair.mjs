@@ -150,8 +150,6 @@ export function setupPairing({ onConnected, onEnvelope, onReceiving, onDownload,
         if (channelClosed) throw Error('Pair channel closed during setup');
         current.connected = true;
         dialog.close();
-        // WebKit can leave the hidden close button focused after close().
-        if (dialog.contains(document.activeElement)) document.activeElement.blur();
         await onConnected({ ...info, channel, continuation });
       } catch (failure) {
         channel.close();
@@ -272,6 +270,15 @@ export function setupPairing({ onConnected, onEnvelope, onReceiving, onDownload,
 
   function dismissDialog() {
     if (dialog.open) return;
+    if (attempt?.connected && (dialog.contains(document.activeElement) || document.activeElement === document.body)) {
+      // WebKit can keep focus on the hidden button while laying out the editor.
+      const current = attempt;
+      requestAnimationFrame(() => {
+        const editor = byId('draft');
+        if (current !== attempt || !editor.getClientRects().length) return;
+        if (dialog.contains(document.activeElement) || document.activeElement === document.body) editor.focus();
+      });
+    }
     const recipient = attempt?.role === 'recipient';
     if (!attempt?.connected) {
       dispose();
